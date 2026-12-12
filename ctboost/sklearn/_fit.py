@@ -12,6 +12,8 @@ from ..core.normalization import _is_pandas_dataframe
 from ..core.pandas_categories import align_pandas_categories, pandas_category_schema
 from ..feature_pipeline import FeaturePipeline
 from ..training import _apply_sample_weight_to_pool, _normalize_eval_sets, _pool_from_data_and_label, train
+from ..training._distributed_pool import _fit_distributed_feature_pipeline
+from ..training.distributed import _distributed_collective_context, _normalize_distributed_config
 from ..training.eval_metrics import (
     _eval_metric_direction,
     _metric_higher_is_better,
@@ -75,9 +77,15 @@ class _BaseFitMixin:
                 configured_pipeline = self._build_feature_pipeline()
                 if init_pipeline is None:
                     self._feature_pipeline = configured_pipeline
-                    transformed_X, transformed_cat_features, transformed_feature_names = (
-                        self._feature_pipeline.fit_transform_array(X, y)
-                    )
+                    distributed = _normalize_distributed_config(vars(self))
+                    if distributed is None:
+                        transformed = self._feature_pipeline.fit_transform_array(X, y)
+                    else:
+                        with _distributed_collective_context(distributed):
+                            transformed = _fit_distributed_feature_pipeline(
+                                self._feature_pipeline, X, y, distributed
+                            )
+                    transformed_X, transformed_cat_features, transformed_feature_names = transformed
                 else:
                     _assert_compatible_feature_pipeline(
                         init_pipeline, configured_pipeline.to_state()
@@ -123,6 +131,7 @@ class _BaseFitMixin:
                 self._feature_pipeline = None
                 seed_booster = getattr(resolved_init_model, "_booster", resolved_init_model)
                 fitted_cat_features = None
+                fitted_categories = None
                 if seed_booster is None and resume_from_snapshot and _is_pandas_dataframe(X):
                     snapshot = _resolve_resume_snapshot_path(resume_from_snapshot, snapshot_path)
                     seed_booster = Booster.load_model(snapshot)
@@ -142,7 +151,9 @@ class _BaseFitMixin:
                     ):
                         category_schema = saved_schema
                         fitted_cat_features = data_schema.get("cat_features")
-                        X = align_pandas_categories(X, category_schema, fitted_cat_features)
+                        fitted_categories = data_schema.get("pandas_categories")
+                        if not fitted_categories:
+                            X = align_pandas_categories(X, category_schema, fitted_cat_features)
                 train_pool = (
                     X
                     if (
@@ -169,6 +180,13 @@ class _BaseFitMixin:
                         categorical_schema=category_schema,
                     )
                 )
+                legacy_categories = fitted_cat_features is not None and not fitted_categories
+                if legacy_categories:
+                    # The older encoder returns a DataFrame of prepared codes.
+                    # Those codes are not the original pandas category labels.
+                    train_pool._pandas_categories = None
+                elif fitted_categories:
+                    train_pool = train_pool._align_pandas_categories(fitted_categories)
                 eval_pools = []
                 for resolved_eval_set in resolved_eval_sets:
                     if isinstance(resolved_eval_set, Pool):
@@ -177,7 +195,8 @@ class _BaseFitMixin:
                         X_eval, y_eval = resolved_eval_set[:2]
                         group_eval = resolved_eval_set[2] if len(resolved_eval_set) == 3 else None
                         eval_pools.append(_pool_from_data_and_label(
-                            align_pandas_categories(X_eval, category_schema, train_pool.cat_features), y_eval,
+                            align_pandas_categories(X_eval, category_schema, train_pool.cat_features)
+                            if legacy_categories else X_eval, y_eval,
                             group_id=group_eval,
                             cat_features=train_pool.cat_features if category_schema else None,
                         ))
@@ -308,7 +327,9 @@ class _BaseFitMixin:
             for dataset_name, metric_histories in evals_result.items():
                 dataset_scores = {}
                 for metric_name, history in metric_histories.items():
-                    if not history:
+                    # Pruning can discard every round observed by a validation
+                    # set that was added during a warm start.
+                    if not history or np.isnan(history).all():
                         continue
                     normalized_metric_name = str(metric_name).lower()
                     direction = (
@@ -323,11 +344,13 @@ class _BaseFitMixin:
                             direction = None
                     if direction is None:
                         resolved_index = min(best_index, len(history) - 1)
+                        if np.isnan(history[resolved_index]):
+                            continue
                         dataset_scores[metric_name] = float(history[resolved_index])
                     elif direction:
-                        dataset_scores[metric_name] = float(max(history))
+                        dataset_scores[metric_name] = float(np.nanmax(history))
                     else:
-                        dataset_scores[metric_name] = float(min(history))
+                        dataset_scores[metric_name] = float(np.nanmin(history))
                 if not dataset_scores:
                     continue
                 result[dataset_name] = dataset_scores

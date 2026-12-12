@@ -199,12 +199,9 @@ void GradientBooster::FitWithObjective(Pool& pool,
             : CreateGpuHistogramWorkspace(workspace.train_hist, weights, devices_);
   }
   booster_detail::LogFitMemorySnapshot(profiler, "post_workspace", pool, eval_pool, workspace);
-  const RankingMetadataView ranking = pool.ranking_metadata();
-  const RankingMetadataView* ranking_ptr =
-      ranking.group_ids == nullptr && ranking.subgroup_ids == nullptr && ranking.group_weights == nullptr &&
-              ranking.pairs == nullptr
-          ? nullptr
-          : &ranking;
+  RankingMetadataView ranking = pool.ranking_metadata();
+  ranking.row_weights = &weights;
+  const RankingMetadataView* ranking_ptr = &ranking;
   const double total_weight =
       std::accumulate(weights.begin(), weights.end(), 0.0, [](double acc, float value) {
         return acc + static_cast<double>(value);
@@ -278,9 +275,15 @@ void GradientBooster::FitWithObjective(Pool& pool,
     if (!continue_training || eval_loss_history_.empty()) {
       best_score_ = maximize_eval_metric_ ? -std::numeric_limits<double>::infinity()
                                           : std::numeric_limits<double>::infinity();
-      if (!continue_training) {
-        best_iteration_ = -1;
-      }
+      best_iteration_ = -1;
+    }
+    // Scores and best_iteration_ use absolute boosting rounds. Validation
+    // introduced at a warm start has no observations for the earlier rounds.
+    const std::size_t prior_rounds = num_iterations_trained();
+    if (eval_loss_history_.size() < prior_rounds) {
+      eval_loss_history_.insert(eval_loss_history_.begin(),
+                                prior_rounds - eval_loss_history_.size(),
+                                std::numeric_limits<double>::quiet_NaN());
     }
   }
 
@@ -396,6 +399,8 @@ void GradientBooster::FitWithObjective(Pool& pool,
     profiler.LogFitSummary(hist_build_ms, total_fit_ms);
   };
   if (eval_pool == nullptr) {
+    // A later validated fit must not reuse scores for an older ensemble.
+    eval_loss_history_.clear();
     best_iteration_ = state.completed_iterations > 0 ? state.completed_iterations - 1 : -1;
   } else if (early_stopping_rounds > 0 && best_iteration_ >= 0 &&
              best_iteration_ + 1 < state.completed_iterations) {

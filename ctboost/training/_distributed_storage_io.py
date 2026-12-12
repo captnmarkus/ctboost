@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import time
-from typing import Any, Dict, List
+from typing import Any, BinaryIO, Dict, List
 
 import numpy as np
 
@@ -86,6 +86,8 @@ def _write_distributed_shard(pool: Pool, config: Dict[str, Any]) -> Path:
         "num_cols": int(pool.num_cols),
         "cat_features": list(pool.cat_features),
         "feature_names": None if pool.feature_names is None else list(pool.feature_names),
+        "pandas_categories": pool._pandas_categories,
+        "categorical_schema": pool.categorical_schema,
         "label_path": "label.npy",
         "weight_path": "weight.npy",
         "group_id_path": None if group_path is None else group_path.name,
@@ -140,7 +142,18 @@ def _write_distributed_shard(pool: Pool, config: Dict[str, Any]) -> Path:
     manifest_temp_path.replace(manifest_path)
     return manifest_path
 
+def _open_published_file(path: Path) -> BinaryIO:
+    # On Windows, a peer can see an atomically renamed file before the
+    # writer's handle allows it to be opened. Only retry the open itself.
+    for delay in (0.01, 0.02, 0.04, 0.08):
+        try:
+            return path.open("rb")
+        except PermissionError:
+            time.sleep(delay)
+    return path.open("rb")
+
+
 def _load_manifest(path: Path) -> Dict[str, Any]:
-    with path.open("r", encoding="utf-8") as stream:
+    with _open_published_file(path) as stream:
         return json.load(stream)
 

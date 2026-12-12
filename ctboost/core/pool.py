@@ -24,7 +24,9 @@ from .normalization import (
     _normalize_column_roles,
     _normalize_json_metadata,
 )
+from .pandas_categories import _category_key
 from .ranking_metadata import (
+    _clone_pool,
     _normalize_baseline,
     _normalize_group_id,
     _normalize_group_weight,
@@ -169,9 +171,10 @@ class Pool:
             else np.ascontiguousarray(weight, dtype=np.float32)
         )
         resolved_weight = None if weight is None else native_weight
-        resolved_group_id = _normalize_group_id(group_id)
+        identifier_values = {}
+        resolved_group_id = _normalize_group_id(group_id, vocabularies=identifier_values)
         resolved_subgroup_id = _normalize_identifier_array(
-            subgroup_id, name="subgroup_id"
+            subgroup_id, name="subgroup_id", vocabularies=identifier_values
         )
         native_group_id = (
             None
@@ -227,6 +230,7 @@ class Pool:
             sparse_components=None,
             cuda_quantized_data=cuda_owner,
             quantization_schema_state=schema_state,
+            identifier_values=identifier_values,
         )
 
     @classmethod
@@ -263,8 +267,11 @@ class Pool:
         resolved_categorical_schema = _normalize_json_metadata(categorical_schema, name="categorical_schema")
         if _is_pandas_series(label):
             label = label.to_numpy(copy=False)
-        resolved_group_id = _normalize_group_id(group_id)
-        resolved_subgroup_id = _normalize_identifier_array(subgroup_id, name="subgroup_id")
+        identifier_values = {}
+        resolved_group_id = _normalize_group_id(group_id, vocabularies=identifier_values)
+        resolved_subgroup_id = _normalize_identifier_array(
+            subgroup_id, name="subgroup_id", vocabularies=identifier_values
+        )
         resolved_group_weight = _normalize_group_weight(group_weight, group_id=resolved_group_id, num_rows=int(shape[0]))
         resolved_baseline = _normalize_baseline(baseline, num_rows=int(shape[0]))
         resolved_pairs, resolved_pairs_weight = _normalize_pairs(
@@ -306,6 +313,7 @@ class Pool:
             cls,
             handle,
             weight=resolved_weight,
+            identifier_values=identifier_values,
             group_id=native_group_id,
             group_weight=native_group_weight,
             subgroup_id=native_subgroup_id,
@@ -346,10 +354,13 @@ class Pool:
     ) -> None:
         resolved_cat_features = _normalize_categorical_features(cat_features)
         sparse_components = None
+        pandas_categories = None
         if _is_pandas_dataframe(data):
             if feature_names is None:
                 feature_names = [str(column_name) for column_name in data.columns]
-            data, resolved_cat_features = _dataframe_to_numpy(data, resolved_cat_features)
+            data, resolved_cat_features, pandas_categories = _dataframe_to_numpy(
+                data, resolved_cat_features
+            )
         elif _is_columnar_frame(data):
             metadata = _columnar_frame_metadata(data)
             if metadata is None:  # pragma: no cover - guarded by the predicate
@@ -375,8 +386,11 @@ class Pool:
         group_weight = _columnar_vector_to_numpy(group_weight)
         subgroup_id = _columnar_vector_to_numpy(subgroup_id)
         pairs_weight = _columnar_vector_to_numpy(pairs_weight)
-        resolved_group_id = _normalize_group_id(group_id)
-        resolved_subgroup_id = _normalize_identifier_array(subgroup_id, name="subgroup_id")
+        identifier_values = {}
+        resolved_group_id = _normalize_group_id(group_id, vocabularies=identifier_values)
+        resolved_subgroup_id = _normalize_identifier_array(
+            subgroup_id, name="subgroup_id", vocabularies=identifier_values
+        )
         label_array = (
             np.empty(0, dtype=np.float32)
             if label is None
@@ -436,6 +450,7 @@ class Pool:
             type(self),
             handle,
             weight=self.weight,
+            identifier_values=identifier_values,
             group_id=native_group_id,
             group_weight=native_group_weight,
             subgroup_id=native_subgroup_id,
@@ -451,6 +466,42 @@ class Pool:
             sparse_components=sparse_components,
         )
         self.__dict__.update(initialized.__dict__)
+        self._pandas_categories = pandas_categories or None
+
+    def _align_pandas_categories(self, fitted: Optional[dict]) -> "Pool":
+        """Map batch-local categorical codes into the training vocabulary."""
+        local = self._pandas_categories
+        if not fitted or not local or local == fitted:
+            return self
+        if local.keys() != fitted.keys():
+            raise ValueError("pandas categorical columns must match the training columns")
+        # Never change a caller-owned Pool. Missing codes (-1) and previously
+        # unseen labels share the same fallback, even for an empty vocabulary.
+        data = self._dense_data_ref.copy(order="F")
+        for key, labels in local.items():
+            if labels == fitted[key]:
+                continue
+            column = int(key)
+            lookup = {_category_key(name): code for code, name in enumerate(fitted[key])}
+            codes = np.asarray([lookup.get(_category_key(label), -1) for label in labels] + [-1], dtype=np.float32)
+            data[:, column] = codes[data[:, column].astype(np.intp)]
+        aligned = _clone_pool(
+            self, dense_data_override=data,
+            releasable_feature_storage=self._releasable_feature_storage,
+        )
+        aligned._pandas_categories = fitted
+        # The sklearn manifest also exposes these labels under column names.
+        if self.categorical_schema and self.feature_names is not None:
+            aligned.categorical_schema = deepcopy(self.categorical_schema)
+            for key, labels in fitted.items():
+                entry = aligned.categorical_schema.get(self.feature_names[int(key)])
+                if not isinstance(entry, dict):
+                    continue
+                if "pandas_category_labels" in entry:
+                    entry["pandas_category_labels"] = labels
+                elif "pandas_category_labels_by_position" in entry:
+                    entry["pandas_category_labels_by_position"][key] = labels
+        return aligned
 
     @property
     def feature_data(self) -> np.ndarray:

@@ -13,6 +13,17 @@ python -m pip install "ctboost[dataframes]"
 Pass feature names and training metadata when constructing the pool. The same
 schema is then available to training, persistence, and deployment tooling.
 
+For pandas string, object and categorical columns that `Pool` encodes
+automatically, new models store the training vocabulary. Prediction and
+validation reuse that code order even when a batch contains only a subset
+of the categories. Unseen values use the missing code. For models saved
+before this metadata was recorded, supply the original pandas categorical
+vocabulary and order, or refit the model. Numeric arrays continue to use
+the caller's prepared feature values.
+
+Keep named prediction columns in training order. A booster rejects a
+different set or order of names when both inputs carry feature names.
+
 Canonical SciPy CSC columns are scanned linearly during quantization. Implicit
 zeros and explicitly stored zeros/NaNs retain the same bin semantics as dense
 input, while the sparse path avoids a per-row binary search and per-feature dense
@@ -83,6 +94,14 @@ Batch items may also be `(data, label)` tuples, mappings, existing pools, or
 feature matrices. The column count, feature names, categorical indices, and
 baseline width must agree across batches. Labels, weights, group metadata, and
 baselines must each be present in every batch or absent from every batch.
+Named frames are checked before any explicit output names are applied.
+Width-one baselines may mix `(n,)` and `(n, 1)` shapes. The first batch
+determines the output shape.
+
+Use the same identifier convention across the stream. String group and
+subgroup labels are mapped across all batches, including batches supplied
+as pools. Integer IDs must already be consistent across batches. For pandas
+categoricals, share one vocabulary and category order across the stream.
 
 The streaming bridge is numeric. Apply categorical, text, or embedding
 preprocessing before yielding batches. `Pool.from_batches(...)` is the

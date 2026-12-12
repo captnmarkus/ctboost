@@ -3,9 +3,28 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 
 namespace {
+
+double QueryWeight(const std::vector<std::size_t>& rows,
+                   const std::vector<float>& weights,
+                   const ctboost::RankingMetadataView* ranking,
+                   const char* metric) {
+  const double sample_weight = weights[rows.front()];
+  for (const std::size_t row : rows) {
+    const double row_weight = weights[row];
+    const double tolerance =
+        1e-7 + 1e-6 * std::max(std::fabs(sample_weight), std::fabs(row_weight));
+    if (std::fabs(sample_weight - row_weight) > tolerance) {
+      throw std::invalid_argument(std::string(metric) +
+          " metric requires sample weights to be uniform within each group_id; "
+          "use one query weight per group (or group_weight) instead");
+    }
+  }
+  return sample_weight * ctboost::detail::ResolveMetricGroupWeight(ranking, rows.front());
+}
 
 class PairLogitMetric final : public ctboost::MetricFunction {
  public:
@@ -19,11 +38,13 @@ class PairLogitMetric final : public ctboost::MetricFunction {
     double loss_sum = 0.0;
     double weight_sum = 0.0;
     auto accumulate_pair = [&](std::size_t winner, std::size_t loser, double pair_weight) {
+      pair_weight *= ctboost::detail::ResolveMetricGroupWeight(ranking, winner) *
+                     std::sqrt(static_cast<double>(weights[winner]) * weights[loser]);
       if (!(pair_weight > 0.0)) {
         return;
       }
       const double margin = static_cast<double>(preds[winner]) - preds[loser];
-      loss_sum += pair_weight * std::log1p(std::exp(-margin));
+      loss_sum += pair_weight * (std::max(-margin, 0.0) + std::log1p(std::exp(-std::abs(margin))));
       weight_sum += pair_weight;
     };
 
@@ -31,12 +52,7 @@ class PairLogitMetric final : public ctboost::MetricFunction {
       for (const ctboost::RankingPair& pair : *ranking->pairs) {
         const std::size_t winner = static_cast<std::size_t>(pair.winner);
         const std::size_t loser = static_cast<std::size_t>(pair.loser);
-        accumulate_pair(
-            winner,
-            loser,
-            static_cast<double>(pair.weight) *
-                ctboost::detail::ResolveMetricGroupWeight(ranking, winner) *
-                static_cast<double>(weights[winner]) * static_cast<double>(weights[loser]));
+        accumulate_pair(winner, loser, pair.weight);
       }
     } else {
       std::unordered_map<std::int64_t, std::vector<std::size_t>> group_rows;
@@ -57,11 +73,7 @@ class PairLogitMetric final : public ctboost::MetricFunction {
 
             const std::size_t winner = labels[i] > labels[j] ? i : j;
             const std::size_t loser = labels[i] > labels[j] ? j : i;
-            accumulate_pair(
-                winner,
-                loser,
-                ctboost::detail::ResolveMetricGroupWeight(ranking, winner) *
-                    static_cast<double>(weights[winner]) * static_cast<double>(weights[loser]));
+            accumulate_pair(winner, loser, 1.0);
           }
         }
       }
@@ -97,17 +109,7 @@ class NDCGMetric final : public ctboost::MetricFunction {
         continue;
       }
 
-      const double query_sample_weight = static_cast<double>(weights[rows.front()]);
-      for (const std::size_t row : rows) {
-        const double row_weight = static_cast<double>(weights[row]);
-        const double tolerance =
-            1e-7 + 1e-6 * std::max(std::fabs(query_sample_weight), std::fabs(row_weight));
-        if (std::fabs(query_sample_weight - row_weight) > tolerance) {
-          throw std::invalid_argument(
-              "NDCG metric requires sample weights to be uniform within each group_id; "
-              "use one query weight per group (or group_weight) instead");
-        }
-      }
+      const double group_weight = QueryWeight(rows, weights, ranking, "NDCG");
 
       auto gain = [&](std::size_t row_index) {
         const double result =
@@ -137,8 +139,6 @@ class NDCGMetric final : public ctboost::MetricFunction {
 
       double dcg = 0.0;
       double ideal_dcg = 0.0;
-      const double group_weight =
-          query_sample_weight * ctboost::detail::ResolveMetricGroupWeight(ranking, rows.front());
       for (std::size_t rank = 0; rank < rows.size(); ++rank) {
         const double discount = 1.0 / std::log2(static_cast<double>(rank) + 2.0);
         dcg += gain(prediction_order[rank]) * discount;
@@ -187,18 +187,15 @@ class MAPMetric final : public ctboost::MetricFunction {
 
       double precision_sum = 0.0;
       double hit_count = 0.0;
-      double relevant_weight = 0.0;
-      const double group_weight = ctboost::detail::ResolveMetricGroupWeight(ranking, rows.front());
+      const double group_weight = QueryWeight(rows, weights, ranking, "MAP");
       for (std::size_t rank = 0; rank < rows.size(); ++rank) {
         const std::size_t row = rows[rank];
-        const double sample_weight = static_cast<double>(weights[row]);
         if (labels[row] > 0.0F) {
           hit_count += 1.0;
           precision_sum += hit_count / static_cast<double>(rank + 1);
-          relevant_weight += sample_weight;
         }
       }
-      if (relevant_weight <= 0.0 || group_weight <= 0.0) {
+      if (hit_count <= 0.0 || group_weight <= 0.0) {
         continue;
       }
       map_sum += group_weight * (precision_sum / hit_count);
@@ -236,7 +233,7 @@ class MRRMetric final : public ctboost::MetricFunction {
         return preds[lhs] > preds[rhs];
       });
 
-      const double group_weight = ctboost::detail::ResolveMetricGroupWeight(ranking, rows.front());
+      const double group_weight = QueryWeight(rows, weights, ranking, "MRR");
       if (group_weight <= 0.0) {
         continue;
       }

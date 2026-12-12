@@ -11,6 +11,21 @@ test_that("version-1 regression matches categorical and missing golden cases", {
   )
 })
 
+test_that("Forbidden rejects missing values only in split features", {
+  document <- ctboost_cases("prepared_regression_v1.json")
+  document$quantization_schema$nan_modes <- list(0L, 0L)
+  nodes <- document$trees[[1L]]$nodes
+  document$trees[[1L]]$nodes <- nodes[c(1L, 2L, 5L)]
+  path <- tempfile(fileext = ".json")
+  on.exit(unlink(path), add = TRUE)
+  jsonlite::write_json(document, path, auto_unbox = TRUE, null = "null")
+  model <- ctboost_load_predictor(path)
+
+  expect_error(ctboost_predict_raw(model, c(NaN, 10)), "Forbidden")
+  expect_error(ctboost_predict_raw(model, c(NA_real_, 10)), "Forbidden")
+  expect_equal(ctboost_predict_raw(model, c(-1, NaN)), 1.5)
+})
+
 test_that("version-2 binary scores rates, probabilities, and labels", {
   cases <- ctboost_cases("prepared_binary_v2.cases.json")
   model <- ctboost_load_predictor(ctboost_fixture(cases$artifact))
@@ -27,6 +42,19 @@ test_that("version-2 binary scores rates, probabilities, and labels", {
     tolerance = 1e-12
   )
   expect_equal(ctboost_predict_class(model, rows), unlist(cases$class_labels))
+})
+
+test_that("binary zero margins select the positive label", {
+  document <- ctboost_cases("prepared_binary_v2.json")
+  document$base_score <- list(0.625)
+  path <- tempfile(fileext = ".json")
+  on.exit(unlink(path), add = TRUE)
+  jsonlite::write_json(document, path, auto_unbox = TRUE, null = "null")
+  model <- ctboost_load_predictor(path)
+
+  expect_equal(ctboost_predict_raw(model, -1), 0)
+  expect_equal(ctboost_predict_class(model, -1), "positive")
+  expect_equal(ctboost_predict_class(model, matrix(c(-1, 1))), c("positive", "positive"))
 })
 
 test_that("version-2 multiclass scores softmax and labels", {

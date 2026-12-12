@@ -35,7 +35,6 @@ const std::vector<std::int64_t>& ValidateRankingMetricInputs(
 double ResolveMetricGroupWeight(const RankingMetadataView* ranking, std::size_t row);
 bool SameMetricSubgroup(const RankingMetadataView* ranking, std::size_t left, std::size_t right);
 double WeightSum(const std::vector<float>& weights);
-float MetricSigmoid(float margin);
 int MetricLabelToClassIndex(float label, int num_classes);
 std::string NormalizeMetricName(std::string_view name);
 

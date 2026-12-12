@@ -147,6 +147,8 @@ def _write_wheel(
         )
         extension = "_core.pyd" if platform_family == "windows-amd64" else "_core.so"
         wheel.writestr(f"ctboost/{extension}", b"native-extension")
+        for module in sorted(release_artifacts._REQUIRED_RUNTIME_FILES.difference(omitted)):
+            wheel.writestr(module, b"# runtime module\n")
         for scout_file in sorted(_GROUPED_SCOUT_FILES.difference(omitted)):
             wheel.writestr(scout_file, b"sealed grouped scout asset\n")
         if cuda and include_cudart:
@@ -189,14 +191,15 @@ def _write_sdist(
         "LICENSE": b"project license\n",
         "README.md": b"# CTBoost\n",
         "pyproject.toml": b"[project]\nname = 'ctboost'\n",
-        "ctboost/__init__.py": b"",
         "ctboost/_version.py": f'__version__ = "{version}"\n'.encode(),
-        "ctboost/gpu_install.py": b"",
         "scripts/prepare_cuda_runtime_license.py": b"",
         "scripts/validate_release_artifacts.py": b"",
         "src/core/booster.cpp": b"",
+        "src/core/distributed_filesystem.hpp": b"#pragma once\n",
         "cuda/cuda_backend.cu": b"",
     }
+    for module in release_artifacts._REQUIRED_RUNTIME_FILES:
+        payloads.setdefault(module, b"# runtime module\n")
     payloads.update(
         {
             scout_file: b"sealed grouped scout asset\n"
@@ -249,6 +252,37 @@ def _write_complete_release(
 
 def test_release_validator_requires_complete_grouped_scout_file_set():
     assert release_artifacts._REQUIRED_GROUPED_SCOUT_FILES == _GROUPED_SCOUT_FILES
+
+
+def test_release_validator_requires_categorical_helper_in_wheel(tmp_path):
+    helper = "ctboost/_categorical_codes.py"
+    wheel = _write_wheel(
+        tmp_path,
+        version="0.1.55",
+        platform_family="windows-amd64",
+        python_tag="cp39",
+        cuda=False,
+        cuda_license_payload=b"",
+        omitted={helper},
+    )
+    errors = release_artifacts._wheel_errors(
+        wheel,
+        release_artifacts.parse_wheel_identity(wheel.name),
+        expected_version="0.1.55",
+        expected_cuda=False,
+        expected_license_sha256="",
+    )
+    assert f"wheel is missing required runtime file {helper}" in errors
+
+
+@pytest.mark.parametrize(
+    "missing_file",
+    ["ctboost/_categorical_codes.py", "src/core/distributed_filesystem.hpp"],
+)
+def test_release_validator_requires_build_and_runtime_files_in_sdist(tmp_path, missing_file):
+    sdist = _write_sdist(tmp_path, version="0.1.55", omitted={missing_file})
+    errors = release_artifacts._sdist_errors(sdist, expected_version="0.1.55")
+    assert f"source distribution is missing required file {missing_file}" in errors
 
 
 def test_release_validator_requires_portable_inference_source_files():

@@ -168,17 +168,35 @@ custom objective name, but not Python code. Inference is self-contained; pass
 the same callable again when continuing custom-objective training from an
 `init_model` or snapshot.
 
-## Positive-link objectives and ranking weights
+## Losses and sample weights
+
+The low-level `Logloss` objective accepts finite labels in `[0, 1]`, including
+fractional targets. This applies to every training and validation row, even
+when you supply an initial score. CTBoost evaluates binary cross-entropy
+directly from raw margins so early stopping can distinguish large scores.
 
 Gamma, Poisson, and Tweedie use a log link. `predict(...)` retains CTBoost's
 additive raw-score contract; `predict_raw(...)` is the explicit alias, while
 `predict_mean(...)` (also available as `predict_response(...)`) applies
 `exp(raw)` and returns the positive response-scale mean.
 
-LambdaMART computes standard unweighted NDCG within each query. Row weights
-must therefore be uniform inside a `group_id`; that common value is treated as
-a query weight and can be combined with `group_weight`. Nonuniform
-per-document weights are rejected rather than producing invalid NDCG values.
+The `Cox` objective uses positive times for observed events and negative times
+for censored observations. It uses the Breslow approximation for tied events.
+Sample weights now contribute to both the event count and the risk set, so
+integer weights have the same likelihood as repeated observations. Zero-weight
+rows are omitted. At least one observed event must have positive weight.
+
+LambdaMART and the NDCG, MAP, and MRR metrics compute unweighted rankings
+within each query. They require uniform row weights inside a `group_id`.
+The common value multiplies `group_weight` once. MAP and MRR now apply that
+query weight and reject nonuniform document weights.
+
+PairLogit accepts different document weights. Training and evaluation now
+weight each pair by the geometric mean of its two row weights, multiplied by
+`group_weight` and any explicit `pairs_weight`. A pair with either row weight
+zero contributes nothing. Earlier versions multiplied the two row weights in
+the metric and applied each endpoint's own weight independently during fitting.
+Weighted scores and fitted models can therefore change.
 
 ## Learning-rate schedules and callbacks
 

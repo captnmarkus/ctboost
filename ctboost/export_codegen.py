@@ -5,6 +5,8 @@ from __future__ import annotations
 import pprint
 from typing import Any
 
+from .inference_manifest import _split_features
+
 
 def _standalone_python_source(payload: dict[str, Any]) -> str:
     payload_literal = pprint.pformat(payload, width=100, sort_dicts=True)
@@ -15,6 +17,7 @@ dependency and predicts from already numeric feature matrices.
 """
 
 from bisect import bisect_left, bisect_right
+from ctypes import c_float
 import math
 
 
@@ -41,6 +44,7 @@ BASE_SCORE = [float(value) for value in MODEL.get("base_score", [0.0] * PREDICTI
 if len(BASE_SCORE) != PREDICTION_DIMENSION:
     raise ValueError("predictor base_score dimension mismatch")
 NUM_FEATURES = int(MODEL["num_features"])
+SPLIT_FEATURES = {_split_features(payload)!r}
 EXPECTS_PREPARED_FEATURES = bool(MODEL["expects_prepared_features"])
 QUANTIZATION_SCHEMA = MODEL["quantization_schema"]
 TREES = MODEL["trees"]
@@ -75,7 +79,8 @@ def _is_nan(value):
 def _coerce_value(value):
     if value is None:
         return float("nan")
-    return float(value)
+    # Prepared features are binary32 at the native binning boundary.
+    return c_float(float(value)).value
 
 
 def _missing_bin_index(bins_for_feature, has_missing_values, nan_mode):
@@ -139,7 +144,9 @@ def _row_scores(row):
         raise ValueError(
             f"expected {{NUM_FEATURES}} features per row, got {{len(row)}}"
         )
-    bins = [_bin_value(index, value) for index, value in enumerate(row)]
+    bins = [0] * NUM_FEATURES
+    for index in SPLIT_FEATURES:
+        bins[index] = _bin_value(index, row[index])
     scores = list(BASE_SCORE)
     for tree_index, tree in enumerate(TREES):
         nodes = tree["nodes"]

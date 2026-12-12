@@ -1,4 +1,5 @@
 #include "metric_internal.hpp"
+#include "objective_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -13,54 +14,7 @@ class CoxMetric final : public ctboost::MetricFunction {
                   const std::vector<float>& weights,
                   int,
                   const ctboost::RankingMetadataView*) const override {
-    ctboost::detail::ValidatePredictionLabelWeightSizes(preds, labels, weights);
-    const std::vector<ctboost::detail::MetricSurvivalLabel> survival =
-        ctboost::detail::ParseSignedMetricSurvivalLabels(labels, "cox metric");
-
-    std::vector<std::size_t> order(preds.size());
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](std::size_t lhs, std::size_t rhs) {
-      if (survival[lhs].time == survival[rhs].time) {
-        return survival[lhs].event && !survival[rhs].event;
-      }
-      return survival[lhs].time > survival[rhs].time;
-    });
-
-    std::vector<double> exp_preds(preds.size(), 0.0);
-    for (std::size_t index = 0; index < preds.size(); ++index) {
-      exp_preds[index] = std::exp(static_cast<double>(preds[index]));
-    }
-
-    double loss_sum = 0.0;
-    double weight_sum = 0.0;
-    double risk_sum = 0.0;
-    std::size_t position = 0;
-    while (position < order.size()) {
-      const double group_time = survival[order[position]].time;
-      std::size_t group_end = position;
-      double event_weight = 0.0;
-      while (group_end < order.size() && survival[order[group_end]].time == group_time) {
-        risk_sum += exp_preds[order[group_end]];
-        if (survival[order[group_end]].event) {
-          event_weight += static_cast<double>(weights[order[group_end]]);
-        }
-        ++group_end;
-      }
-      if (event_weight > 0.0) {
-        const double log_risk = std::log(std::max(risk_sum, 1e-12));
-        for (std::size_t group_position = position; group_position < group_end; ++group_position) {
-          const std::size_t row = order[group_position];
-          if (!survival[row].event) {
-            continue;
-          }
-          const double sample_weight = static_cast<double>(weights[row]);
-          loss_sum += sample_weight * (log_risk - static_cast<double>(preds[row]));
-          weight_sum += sample_weight;
-        }
-      }
-      position = group_end;
-    }
-    return weight_sum <= 0.0 ? 0.0 : loss_sum / weight_sum;
+    return ctboost::detail::CoxLossAndDerivatives(preds, labels, &weights, nullptr, nullptr);
   }
 
   bool HigherIsBetter() const noexcept override { return false; }

@@ -90,7 +90,16 @@ def _pool_from_data_and_label(
         _releasable_feature_storage=True,
     )
 
+def _canonical_ctr_types(values: Any) -> Optional[List[str]]:
+    if values is None:
+        return None
+    # Use the native parser for aliases and case, including per-feature lists
+    # that the saved pipeline retains in their original spelling.
+    return FeaturePipeline(simple_ctr=values).to_state()["simple_ctr"]
+
+
 def _feature_pipeline_config_signature(config: Mapping[str, Any]) -> Dict[str, Any]:
+    per_feature_ctr = config.get("per_feature_ctr")
     return {
         "cat_features": config.get("cat_features"),
         "ordered_ctr": bool(config.get("ordered_ctr", False)),
@@ -98,9 +107,12 @@ def _feature_pipeline_config_signature(config: Mapping[str, Any]) -> Dict[str, A
         "max_cat_threshold": int(config.get("max_cat_threshold", 0)),
         "categorical_combinations": config.get("categorical_combinations"),
         "pairwise_categorical_combinations": bool(config.get("pairwise_categorical_combinations", False)),
-        "simple_ctr": config.get("simple_ctr"),
-        "combinations_ctr": config.get("combinations_ctr"),
-        "per_feature_ctr": config.get("per_feature_ctr"),
+        "simple_ctr": _canonical_ctr_types(config.get("simple_ctr")),
+        "combinations_ctr": _canonical_ctr_types(config.get("combinations_ctr")),
+        "per_feature_ctr": (
+            None if per_feature_ctr is None else
+            {key: _canonical_ctr_types(values) for key, values in per_feature_ctr.items()}
+        ),
         "text_features": config.get("text_features"),
         "text_hash_dim": int(config.get("text_hash_dim", 64)),
         "text_tokenizer": config.get("text_tokenizer", "word"),
@@ -131,42 +143,8 @@ def _assert_compatible_feature_pipeline(
     feature_pipeline: FeaturePipeline,
     config: Mapping[str, Any],
 ) -> None:
-    pipeline_state = feature_pipeline.to_state()
     current_signature = _feature_pipeline_config_signature(config)
-    saved_signature = {
-        "cat_features": pipeline_state.get("cat_features"),
-        "ordered_ctr": bool(pipeline_state.get("ordered_ctr", False)),
-        "one_hot_max_size": int(pipeline_state.get("one_hot_max_size", 0)),
-        "max_cat_threshold": int(pipeline_state.get("max_cat_threshold", 0)),
-        "categorical_combinations": pipeline_state.get("categorical_combinations"),
-        "pairwise_categorical_combinations": bool(
-            pipeline_state.get("pairwise_categorical_combinations", False)
-        ),
-        "simple_ctr": pipeline_state.get("simple_ctr"),
-        "combinations_ctr": pipeline_state.get("combinations_ctr"),
-        "per_feature_ctr": pipeline_state.get("per_feature_ctr"),
-        "text_features": pipeline_state.get("text_features"),
-        "text_hash_dim": int(pipeline_state.get("text_hash_dim", 64)),
-        "text_tokenizer": pipeline_state.get("text_tokenizer", "word"),
-        "text_ngram_range": list(pipeline_state.get("text_ngram_range", (1, 1))),
-        "text_lowercase": bool(pipeline_state.get("text_lowercase", True)),
-        "text_min_token_count": int(pipeline_state.get("text_min_token_count", 1)),
-        "text_max_dictionary_size": int(
-            pipeline_state.get("text_max_dictionary_size", 0)
-        ),
-        "text_feature_calcer": pipeline_state.get("text_feature_calcer", "count"),
-        "embedding_features": pipeline_state.get("embedding_features"),
-        "embedding_stats": list(pipeline_state.get("embedding_stats", ("mean", "std", "min", "max", "l2"))),
-        "embedding_target_features": bool(
-            pipeline_state.get("embedding_target_features", False)
-        ),
-        "embedding_target_regularization": float(
-            pipeline_state.get("embedding_target_regularization", 1.0)
-        ),
-        "embedding_target_mode": pipeline_state.get("embedding_target_mode", "auto"),
-        "ctr_prior_strength": float(pipeline_state.get("ctr_prior_strength", 1.0)),
-        "random_seed": int(pipeline_state.get("random_seed", 0)),
-    }
+    saved_signature = _feature_pipeline_config_signature(feature_pipeline.to_state())
     if _normalize_pipeline_value(saved_signature) != _normalize_pipeline_value(current_signature):
         raise ValueError(
             "raw-data warm start requires feature-pipeline parameters that match init_model"

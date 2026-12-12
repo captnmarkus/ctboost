@@ -242,18 +242,20 @@ def _compile_predictor(path, tmp_path):
     return ctypes.CDLL(str(library))
 
 
-def _cpp_predictions(library, X, dimensions):
+def _cpp_predictions(library, X, dimensions, *, probability=False, expected_status=0):
     rows = np.ascontiguousarray(X, dtype=np.float32)
-    predictions = np.empty((rows.shape[0], dimensions), dtype=np.float32)
+    predictions = np.full((rows.shape[0], dimensions), -42.0, dtype=np.float32)
     float_pointer = ctypes.POINTER(ctypes.c_float)
-    predict = library.ctboost_predict
+    predict = library.ctboost_predict_proba if probability else library.ctboost_predict
     predict.argtypes = [float_pointer, ctypes.c_size_t, ctypes.c_size_t, float_pointer, ctypes.c_size_t]
     predict.restype = ctypes.c_int
     status = predict(
         rows.ctypes.data_as(float_pointer), rows.shape[0], rows.shape[1],
         predictions.ctypes.data_as(float_pointer), predictions.size,
     )
-    assert status == 0
+    assert status == expected_status
+    if expected_status:
+        np.testing.assert_array_equal(predictions, -42.0)
     return predictions
 
 
@@ -307,3 +309,83 @@ def test_standalone_python_predictors_respect_forbidden_missing_values(tmp_path)
         for missing in (None, float("nan")):
             with pytest.raises(ValueError, match="Forbidden"):
                 predictor.predict_raw([missing, 1.0])
+
+
+def _forbidden_classifier(classes=2):
+    x = np.arange(120, dtype=np.float32)
+    X = np.column_stack([x, np.ones_like(x)])
+    model = ctboost.CTBoostClassifier(
+        iterations=3, max_depth=2, alpha=1.0, random_seed=11,
+        nan_mode="Min", nan_mode_by_feature={0: "Forbidden", 1: "Forbidden"},
+        multi_strategy="multi_output_tree" if classes > 2 else "one_output_per_tree",
+    ).fit(X, (x * classes // len(x)).astype(int))
+    valid = X[[0, 60, 119]].copy()
+    valid[:, 1] = np.nan  # The second feature is never split.
+    invalid = valid.copy()
+    invalid[1, 0] = np.nan
+    return model, valid, invalid
+
+
+def test_python_exports_validate_only_split_features(tmp_path):
+    model, valid, invalid = _forbidden_classifier()
+    expected = model.predict_proba(valid)
+    with pytest.raises(ValueError, match="Forbidden"):
+        model.predict_proba(invalid)
+    for suffix in ("json", "py"):
+        path = tmp_path / f"model.{suffix}"
+        model.export_model(path)
+        predictor = ctboost.load_exported_predictor(path) if suffix == "json" else _python_module(path)
+        missing = predictor.get_inference_manifest()["input"]["missing_values"]
+        assert missing["forbidden_prepared_indices"] == [0]
+        assert missing["accepted"] is False
+        np.testing.assert_allclose(predictor.predict_proba(valid), expected, atol=1e-6)
+        with pytest.raises(ValueError, match="Forbidden"):
+            predictor.predict_proba(invalid)
+
+
+def test_cpp_forbidden_nan_rejects_whole_batch_before_writing(tmp_path):
+    model, valid, invalid = _forbidden_classifier()
+    path = tmp_path / "forbidden.cpp"
+    model.export_model(path)
+    library = _compile_predictor(path, tmp_path)
+    for probability, width in ((False, 1), (True, 2)):
+        _cpp_predictions(library, invalid, width, probability=probability, expected_status=6)
+        expected = model.predict_proba(valid) if probability else model.get_booster().predict(valid)[:, None]
+        actual = _cpp_predictions(library, valid, width, probability=probability)
+        np.testing.assert_allclose(actual, expected, atol=1e-6)
+
+
+def test_cpp_oversized_manifest_survives_compilation(tmp_path):
+    x = np.arange(32, dtype=np.float32)
+    X = np.ones((len(x), 1100), dtype=np.float32)
+    X[:, 0] = x
+    model = ctboost.train(X, {"objective": "RMSE", "alpha": 1.0}, label=x, num_boost_round=1)
+    path = tmp_path / "wide.cpp"
+    model.export_model(path)
+    library = _compile_predictor(path, tmp_path)
+    library.ctboost_inference_manifest_json.restype = ctypes.c_char_p
+    encoded = library.ctboost_inference_manifest_json()
+    assert len(encoded) > 65535
+    manifest = json.loads(encoded)
+    assert manifest["input"]["features"][-1]["index"] == X.shape[1] - 1
+    assert manifest["model"]["fingerprint"] == model.get_inference_manifest()["model"]["fingerprint"]
+    np.testing.assert_allclose(_cpp_predictions(library, X, 1)[:, 0], model.predict(X), atol=1e-6)
+
+
+@pytest.mark.parametrize("classes", [2, 3])
+def test_onnx_forbidden_nan_masks_invalid_rows_only(tmp_path, classes):
+    runtime = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnx")
+    model, valid, invalid = _forbidden_classifier(classes)
+    path = tmp_path / "forbidden.onnx"
+    model.export_model(path)
+    session = runtime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    metadata = session.get_modelmeta().custom_metadata_map
+    missing = json.loads(metadata["ctboost.inference_manifest"])["input"]["missing_values"]
+    assert missing["forbidden_prepared_indices"] == [0]
+    assert missing["on_forbidden"] == "nan_outputs_for_invalid_rows"
+    raw, probabilities = session.run(None, {"features": invalid})
+    assert np.isnan(raw[1]).all()
+    assert np.isnan(probabilities[1]).all()
+    np.testing.assert_allclose(raw[[0, 2]], model.get_booster().predict(valid[[0, 2]]), atol=1e-6)
+    np.testing.assert_allclose(probabilities[[0, 2]], model.predict_proba(valid[[0, 2]]), atol=1e-6)

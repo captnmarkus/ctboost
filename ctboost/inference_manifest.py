@@ -110,12 +110,32 @@ def _normalized_feature_names(value: Any, num_features: int) -> list[str]:
     return names
 
 
+def _split_features(payload: Mapping[str, Any]) -> list[int]:
+    """Native prediction quantizes only columns used by at least one split."""
+    return sorted({
+        int(node["split_feature_id"])
+        for tree in payload["trees"]
+        for node in tree["nodes"]
+        if not node["is_leaf"]
+    })
+
+
+def _forbidden_nan_features(payload: Mapping[str, Any]) -> list[int]:
+    schema = payload["quantization_schema"]
+    modes = schema.get("nan_modes")
+    return [
+        feature for feature in _split_features(payload)
+        if (modes[feature] if modes else schema["nan_mode"]) == 0
+    ]
+
+
 def _input_contract(
     *,
     scoring_payload: Mapping[str, Any],
     data_schema: Optional[Mapping[str, Any]],
     feature_pipeline_state: Optional[Mapping[str, Any]],
     expects_prepared_features: bool,
+    artifact_kind: str,
 ) -> dict[str, Any]:
     model_feature_count = int(scoring_payload["num_features"])
     schema = {} if data_schema is None else dict(data_schema)
@@ -234,17 +254,26 @@ def _input_contract(
             "fingerprint": _fingerprint(pipeline),
         }
 
+    forbidden = _forbidden_nan_features(scoring_payload)
+    missing = {
+        "accepted": not forbidden,
+        "representations": ["NaN", "None"],
+        "policy": "per-feature quantization schema",
+        "forbidden_prepared_indices": forbidden,
+    }
+    if forbidden:
+        missing["on_forbidden"] = {
+            "onnx": "nan_outputs_for_invalid_rows",
+            "standalone_cpp": "status_6",
+        }.get(artifact_kind, "error")
+
     return {
         "representation": representation,
         "num_features": num_features,
         "model_feature_count": model_feature_count,
         "features": features,
         "categorical_feature_indices": categorical_indices,
-        "missing_values": {
-            "accepted": True,
-            "representations": ["NaN", "None"],
-            "policy": "per-feature quantization schema",
-        },
+        "missing_values": missing,
         "preprocessing": preprocessing,
         "training_schema": _json_ready(schema),
     }
@@ -399,6 +428,7 @@ def build_inference_manifest(
             data_schema=data_schema,
             feature_pipeline_state=feature_pipeline_state,
             expects_prepared_features=expects_prepared_features,
+            artifact_kind=artifact_kind,
         ),
         "output": _output_contract(
             objective_name,

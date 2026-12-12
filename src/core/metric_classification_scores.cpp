@@ -14,15 +14,19 @@ class BinaryLoglossMetric final : public ctboost::MetricFunction {
                   int,
                   const ctboost::RankingMetadataView*) const override {
     ctboost::detail::ValidatePredictionLabelWeightSizes(preds, labels, weights);
-    constexpr double kEpsilon = 1e-12;
     double loss_sum = 0.0;
     double weight_sum = 0.0;
     for (std::size_t i = 0; i < preds.size(); ++i) {
-      const double probability = ctboost::detail::MetricSigmoid(preds[i]);
-      const double clipped = std::clamp(probability, kEpsilon, 1.0 - kEpsilon);
+      const double label = labels[i];
+      if (!(label >= 0.0 && label <= 1.0)) {
+        throw std::invalid_argument("binary labels must be in [0, 1]");
+      }
+      const double margin = preds[i];
       const double sample_weight = weights[i];
-      loss_sum += sample_weight *
-                  (-labels[i] * std::log(clipped) - (1.0 - labels[i]) * std::log(1.0 - clipped));
+      // Evaluate directly in margin space. A float sigmoid rounds to 1 at
+      // margins near 17, long before the log loss stops changing.
+      const double linear = margin >= 0.0 ? (1.0 - label) * margin : -label * margin;
+      loss_sum += sample_weight * (linear + std::log1p(std::exp(-std::abs(margin))));
       weight_sum += sample_weight;
     }
     return weight_sum <= 0.0 ? 0.0 : loss_sum / weight_sum;

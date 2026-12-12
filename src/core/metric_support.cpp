@@ -112,15 +112,6 @@ double WeightSum(const std::vector<float>& weights) {
       [](double acc, float value) { return acc + static_cast<double>(value); });
 }
 
-float MetricSigmoid(float margin) {
-  if (margin >= 0.0F) {
-    const float exp_term = std::exp(-margin);
-    return 1.0F / (1.0F + exp_term);
-  }
-  const float exp_term = std::exp(margin);
-  return exp_term / (1.0F + exp_term);
-}
-
 int MetricLabelToClassIndex(float label, int num_classes) {
   const float rounded = std::round(label);
   if (std::fabs(label - rounded) > 1e-6F) {

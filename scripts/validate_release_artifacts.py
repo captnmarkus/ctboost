@@ -37,6 +37,17 @@ _MAX_SDIST_MEMBERS = 20_000
 _MAX_SDIST_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
 _MAX_METADATA_BYTES = 2 * 1024 * 1024
 _MAX_CMAKE_BYTES = 2 * 1024 * 1024
+_REQUIRED_RUNTIME_FILES = frozenset(
+    {
+        "ctboost/__init__.py",
+        "ctboost/_categorical_codes.py",
+        "ctboost/_version.py",
+        "ctboost/feature_pipeline.py",
+        "ctboost/gpu_install.py",
+        "ctboost/cli.py",
+        "benchmarks/tabarena/run.py",
+    }
+)
 _REQUIRED_GROUPED_SCOUT_FILES = frozenset(
     {
         "benchmarks/tabarena/ctboost_model.py",
@@ -101,13 +112,11 @@ _REQUIRED_SDIST_FILES = frozenset(
         "LICENSE",
         "README.md",
         "pyproject.toml",
-        "ctboost/__init__.py",
-        "ctboost/_version.py",
-        "ctboost/gpu_install.py",
+        "src/core/distributed_filesystem.hpp",
         "scripts/prepare_cuda_runtime_license.py",
         "scripts/validate_release_artifacts.py",
     }
-).union(_REQUIRED_GROUPED_SCOUT_FILES, _REQUIRED_PORTABLE_INFERENCE_FILES)
+).union(_REQUIRED_RUNTIME_FILES, _REQUIRED_GROUPED_SCOUT_FILES, _REQUIRED_PORTABLE_INFERENCE_FILES)
 _RELEASE_SCRIPT_FILES = frozenset(
     {
         "scripts/prepare_cuda_runtime_license.py",
@@ -410,6 +419,9 @@ def _wheel_errors(
             for duplicate_name in duplicate_names:
                 errors.append(f"duplicate wheel member path: {duplicate_name!r}")
 
+            for required in sorted(_REQUIRED_RUNTIME_FILES):
+                if required not in names or wheel.getinfo(required).is_dir():
+                    errors.append(f"wheel is missing required runtime file {required}")
             missing_scout_files = sorted(
                 required
                 for required in _REQUIRED_GROUPED_SCOUT_FILES

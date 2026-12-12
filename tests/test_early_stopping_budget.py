@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -124,6 +126,77 @@ def test_native_dart_warm_start_retains_previously_best_ensemble():
     assert continued.get_booster().num_iterations_trained == 1
     X, _, _ = _data("regression")
     np.testing.assert_allclose(continued.predict(X), initial.predict(X), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("first_callback", [False, True])
+@pytest.mark.parametrize("second_callback", [False, True])
+def test_late_validation_retains_absolute_best_round_after_reload(
+    tmp_path, first_callback, second_callback
+):
+    X, y, _ = _data("regression")
+    params = dict(objective="RMSE", max_depth=2, max_bins=16, learning_rate=0.3, random_seed=4)
+    initial = ctboost.train(ctboost.Pool(X, y), params, num_boost_round=6)
+    reference = ctboost.train(ctboost.Pool(X, y), params, num_boost_round=1, init_model=initial)
+    # Round seven is the best observed checkpoint. Its nonzero score must
+    # survive pruning even though no validation set existed before that round.
+    expected = reference.predict(X)
+    target = expected + np.float32(0.001)
+    for callback, rounds in [(first_callback, 3), (second_callback, 2)]:
+        model = ctboost.train(
+            ctboost.Pool(X, y), params, num_boost_round=rounds, init_model=initial,
+            eval_set=(X, target), early_stopping_rounds=20,
+            callbacks=[lambda env: False] if callback else None,
+        )
+        path = tmp_path / "late-validation.ctb"
+        model.save_model(path)
+        json.dumps(json.loads(path.read_text(encoding="utf-8")), allow_nan=False)
+        initial = ctboost.load_model(path)
+        for booster in (model, initial):
+            assert booster.best_iteration == 6
+            assert booster.num_iterations_trained == 7
+            np.testing.assert_array_equal(booster.predict(X), expected)
+            history = booster.eval_loss_history
+            assert len(history) == 7
+            assert np.isnan(history[:6]).all()
+            assert history[6] == pytest.approx(np.sqrt(np.mean((expected - target) ** 2)), abs=1e-7)
+            validation = booster.evals_result_["validation"]
+            np.testing.assert_allclose(next(iter(validation.values())), history, equal_nan=True)
+
+
+def test_estimator_late_validation_reports_observed_minimum(tmp_path):
+    X, y, validation_y = _data("regression")
+    params = dict(iterations=3, max_depth=2, max_bins=16, learning_rate=0.3, random_seed=4)
+    initial = ctboost.CTBoostRegressor(**params).fit(X, y)
+    model = ctboost.CTBoostRegressor(**params).fit(
+        X, y, eval_set=(X, validation_y), init_model=initial,
+    )
+    path = tmp_path / "estimator.json"
+    model.save_model(path)
+    json.dumps(json.loads(path.read_text(encoding="utf-8")), allow_nan=False)
+    for fitted in (model, ctboost.CTBoostRegressor.load_model(path)):
+        scores = fitted.get_booster().eval_loss_history
+        assert len(scores) == 6
+        assert np.isnan(scores[:3]).all()
+        assert fitted.best_iteration_ == 3
+        assert next(iter(fitted.best_score_["validation"].values())) == pytest.approx(min(scores[3:]))
+
+
+def test_pruned_late_secondary_validation_has_no_best_score(tmp_path):
+    X, y, validation_y = _data("regression")
+    params = dict(iterations=3, max_depth=2, max_bins=16, learning_rate=0.3, random_seed=4)
+    initial = ctboost.CTBoostRegressor(**params).fit(
+        X, y, eval_set=(X, validation_y), eval_names=["original"]
+    )
+    model = ctboost.CTBoostRegressor(**params).fit(
+        X, y, init_model=initial, early_stopping_rounds=20,
+        eval_set=[(X, validation_y), (X, y)], eval_names=["original", "late"],
+    )
+    assert model.best_iteration_ == 0
+    assert np.isnan(model.evals_result_["late"]["RMSE"]).all()
+    assert "late" not in model.best_score_
+    path = tmp_path / "secondary.json"
+    model.save_model(path)
+    json.dumps(json.loads(path.read_text(encoding="utf-8")), allow_nan=False)
 
 
 @pytest.mark.parametrize("patience", [20, 2])

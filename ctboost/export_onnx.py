@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
 from .export_payload import _scalar_export_payload
+from .inference_manifest import _split_features
 
 
 class _GraphBuilder:
@@ -49,7 +50,7 @@ def _feature_bins(
     builder: _GraphBuilder,
     schema: Mapping[str, Any],
     feature_index: int,
-) -> str:
+) -> Tuple[str, Optional[str]]:
     column_index = builder.constant("feature_index", [feature_index], np.int64)
     column = builder.node("Gather", ["features", column_index], "feature", axis=1)
     cut_offsets = schema["cut_offsets"]
@@ -104,7 +105,8 @@ def _feature_bins(
     missing_bin = bins_for_feature - 1 if nan_mode == 2 and bins_for_feature else 0
     missing_name = builder.constant("missing_bin", [missing_bin], np.int64)
     is_nan = builder.node("IsNaN", [column], "is_nan")
-    return builder.node("Where", [is_nan, missing_name, computed], "feature_bins")
+    bins = builder.node("Where", [is_nan, missing_name, computed], "feature_bins")
+    return bins, is_nan if nan_mode == 0 else None
 
 
 def _left_condition(
@@ -171,17 +173,14 @@ def build_onnx_model(payload: Mapping[str, Any]) -> Any:
     ]
     if len(base_score) != prediction_dimension:
         raise ValueError("predictor base_score dimension mismatch")
-    used_features = sorted(
-        {
-            int(node["split_feature_id"])
-            for tree in trees
-            for node in tree["nodes"]
-            if not bool(node["is_leaf"])
-        }
-    )
-    bins_by_feature = {
-        feature: _feature_bins(builder, schema, feature) for feature in used_features
-    }
+    bins_by_feature = {}
+    invalid_rows = None
+    for feature in _split_features(payload):
+        bins_by_feature[feature], forbidden = _feature_bins(builder, schema, feature)
+        if forbidden is not None:
+            invalid_rows = forbidden if invalid_rows is None else builder.node(
+                "Or", [invalid_rows, forbidden], "invalid_rows"
+            )
     learning_rates = [float(value) for value in payload.get("tree_learning_rates", ())]
     default_learning_rate = float(payload["learning_rate"])
     output_terms: List[List[str]] = [[] for _ in range(prediction_dimension)]
@@ -228,11 +227,19 @@ def build_onnx_model(payload: Mapping[str, Any]) -> Any:
             "base_score", [base_score[output_index]], np.float32
         )
         dimension_outputs.append(builder.node("Add", [summed, bias], "biased_tree_sum"))
+    # ONNX has no portable assertion operator. Mark all outputs on the affected
+    # rows explicitly, including probabilities after the runtime's link function.
+    def mask_invalid_rows(values: str) -> str:
+        if invalid_rows is None:
+            return values
+        missing = builder.constant("invalid_score", [np.nan], np.float32)
+        return builder.node("Where", [invalid_rows, missing, values], "checked_scores")
+
     if prediction_dimension == 1:
         squeeze_axes = builder.constant("squeeze_axes", [1], np.int64)
-        raw_output = builder.node("Squeeze", [dimension_outputs[0], squeeze_axes], "raw")
+        raw_output = builder.node("Squeeze", [mask_invalid_rows(dimension_outputs[0]), squeeze_axes], "raw")
     else:
-        raw_output = builder.node("Concat", dimension_outputs, "raw", axis=1)
+        raw_output = mask_invalid_rows(builder.node("Concat", dimension_outputs, "raw", axis=1))
     builder.nodes.append(helper.make_node("Identity", [raw_output], ["raw_predictions"], name="raw_predictions"))
 
     outputs = [
@@ -254,7 +261,7 @@ def build_onnx_model(payload: Mapping[str, Any]) -> Any:
             "Concat", [negative_column, positive_column], "probability_matrix", axis=1
         )
         builder.nodes.append(
-            helper.make_node("Identity", [probabilities], ["probabilities"], name="probabilities")
+            helper.make_node("Identity", [mask_invalid_rows(probabilities)], ["probabilities"], name="probabilities")
         )
         outputs.append(
             helper.make_tensor_value_info("probabilities", TensorProto.FLOAT, [None, 2])
@@ -262,7 +269,7 @@ def build_onnx_model(payload: Mapping[str, Any]) -> Any:
     elif objective in {"multiclass", "softmax", "softmaxloss"}:
         probabilities = builder.node("Softmax", ["raw_predictions"], "probability_matrix", axis=1)
         builder.nodes.append(
-            helper.make_node("Identity", [probabilities], ["probabilities"], name="probabilities")
+            helper.make_node("Identity", [mask_invalid_rows(probabilities)], ["probabilities"], name="probabilities")
         )
         outputs.append(
             helper.make_tensor_value_info(

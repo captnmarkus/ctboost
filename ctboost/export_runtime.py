@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from ctypes import c_float
 import json
 import math
 from pathlib import Path
@@ -13,7 +14,7 @@ from .export_payload import (
     JSON_PREDICTOR_FORMAT_VERSION,
     VECTOR_JSON_PREDICTOR_FORMAT_VERSION,
 )
-from .inference_manifest import _fingerprint, _model_fingerprint, validate_inference_manifest
+from .inference_manifest import _fingerprint, _model_fingerprint, _split_features, validate_inference_manifest
 
 PathLike = Union[str, Path]
 _DEFAULT_MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
@@ -152,6 +153,7 @@ class ExportedPredictor:
         self.quantization_schema = dict(quantization_schema)
         self._validate_quantization_layout()
         self._validate_tree_model()
+        self._split_features = _split_features(self.payload)
         class_labels = self.payload.get("class_labels")
         if class_labels is not None and not isinstance(class_labels, list):
             raise ValueError("class_labels must be an array or null")
@@ -616,7 +618,8 @@ class ExportedPredictor:
     def _coerce_value(value: Any) -> float:
         if value is None:
             return float("nan")
-        return float(value)
+        # Prepared features are binary32 at the native binning boundary.
+        return c_float(float(value)).value
 
     @staticmethod
     def _missing_bin_index(bins_for_feature: int, has_missing_values: bool, nan_mode: int) -> int:
@@ -674,7 +677,9 @@ class ExportedPredictor:
     def _row_scores(self, row: list[Any]) -> Any:
         if len(row) != self.num_features:
             raise ValueError(f"expected {self.num_features} features per row, got {len(row)}")
-        bins = [self._bin_value(index, value) for index, value in enumerate(row)]
+        bins = [0] * self.num_features
+        for index in self._split_features:
+            bins[index] = self._bin_value(index, row[index])
         scores = list(self.base_score)
         for tree_index, tree in enumerate(self.trees):
             nodes = tree["nodes"]
@@ -730,48 +735,56 @@ class ExportedPredictor:
             return rows, False
         return [list(data)], True
 
+    def _raw_rows(self, data: Any) -> tuple[Any, bool]:
+        dimension = getattr(data, "ndim", None)
+        if dimension == 2:
+            return data, False
+        width = self.feature_pipeline_state["n_features_in_"]
+        embeddings = {
+            entry["source_index"] for entry in self.feature_pipeline_state.get("embedding_states", [])
+        }
+
+        def nested(value: Any) -> bool:
+            return isinstance(value, (list, tuple)) or getattr(value, "ndim", 0) > 0
+
+        if dimension == 1:
+            data = [data.tolist() if hasattr(data, "tolist") else list(data)]
+            single = True
+        elif isinstance(data, (list, tuple)):
+            # A flat vector in an embedding column is one cell, even when
+            # the vector length happens to equal the raw feature count.
+            single = len(data) == width and all(
+                not nested(value) or (
+                    index in embeddings and not any(nested(item) for item in value)
+                )
+                for index, value in enumerate(data)
+            )
+            if single:
+                data = [data]
+        elif dimension == 3 and len(embeddings) == width:
+            single = False
+        else:
+            return data, False
+        if not embeddings:
+            return data, single
+
+        # NumPy otherwise expands equal-length vector cells into a third axis.
+        import numpy as np
+
+        matrix = np.empty((len(data), width), dtype=object)
+        for i, row in enumerate(data):
+            if not nested(row) or len(row) != width:
+                raise ValueError(f"expected {width} raw features per row")
+            for j, value in enumerate(row):
+                matrix[i, j] = value
+        return matrix, single
+
     def predict_raw(self, data: Any) -> Any:
         raw_single_row = False
         if self._feature_pipeline is not None:
             if isinstance(data, (list, tuple)) and not data:
                 return []
-            dimension = getattr(data, "ndim", None)
-            if dimension == 1:
-                data = [data.tolist() if hasattr(data, "tolist") else list(data)]
-                raw_single_row = True
-            elif isinstance(data, (list, tuple)):
-                raw_feature_count = int(self.feature_pipeline_state["n_features_in_"])
-
-                def is_row_like(value: Any) -> bool:
-                    if isinstance(value, (str, bytes)):
-                        return False
-                    if isinstance(value, (list, tuple)):
-                        return len(value) == raw_feature_count
-                    if getattr(value, "ndim", None) == 1:
-                        try:
-                            return len(value) == raw_feature_count
-                        except TypeError:
-                            return False
-                    return False
-
-                if not all(is_row_like(value) for value in data) and (
-                    len(data) == raw_feature_count
-                ):
-                    embedding_sources = {
-                        int(state["source_index"])
-                        for state in self.feature_pipeline_state.get(
-                            "embedding_states", []
-                        )
-                    }
-                    nested_positions = {
-                        index
-                        for index, value in enumerate(data)
-                        if isinstance(value, (list, tuple))
-                        or getattr(value, "ndim", 0) == 1
-                    }
-                    if nested_positions.issubset(embedding_sources):
-                        data = [list(data)]
-                        raw_single_row = True
+            data, raw_single_row = self._raw_rows(data)
             data, _, _ = self._feature_pipeline.transform_array(data)
         rows, is_single_row = self._coerce_rows(data)
         predictions = [self._row_scores(row) for row in rows]

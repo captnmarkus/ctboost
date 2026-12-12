@@ -10,7 +10,7 @@ import numpy as np
 from sklearn.utils.validation import check_is_fitted
 
 from .. import _core
-from .._serialization import load_estimator_document, save_estimator
+from .._serialization import _metric_history_state, _metric_results, load_estimator_document, save_estimator
 from ..distributed.tcp import redact_distributed_root
 from ..feature_pipeline import FeaturePipeline
 from ..training import Booster
@@ -106,14 +106,16 @@ class _SerializationMixin:
                 dict(self.get_params(deep=False)),
             )
             fitted_state = {
-                "booster_state": dict(self._booster._handle.export_state()),
-                "booster_training_metadata": _serialize_value(getattr(self._booster, "_training_metadata", None)),
+                "booster_state": _metric_history_state(self._booster._handle.export_state(), loading=False),
+                "booster_training_metadata": _serialize_value(
+                    _metric_history_state(getattr(self._booster, "_training_metadata", None), loading=False)
+                ),
                 "n_features_in_": int(self.n_features_in_),
                 "n_transformed_features_": int(
                     getattr(self, "n_transformed_features_", self.n_features_in_)
                 ),
                 "best_iteration_": int(self.best_iteration_),
-                "evals_result_": _serialize_value(self.evals_result_),
+                "evals_result_": _serialize_value(_metric_results(self.evals_result_, loading=False)),
                 "best_score_": _serialize_value(self.best_score_),
                 "python_object": self,
             }
@@ -203,12 +205,14 @@ class _SerializationMixin:
             model = cls(**{key: _deserialize_value(value) for key, value in document["init_params"].items()})
             fitted_state = document["fitted_state"]
             model._booster = Booster(
-                _core.GradientBooster.from_state(fitted_state["booster_state"]),
-                training_metadata=_deserialize_value(fitted_state.get("booster_training_metadata")),
+                _core.GradientBooster.from_state(_metric_history_state(fitted_state["booster_state"], loading=True)),
+                training_metadata=_metric_history_state(
+                    _deserialize_value(fitted_state.get("booster_training_metadata")), loading=True
+                ),
             )
             stored_feature_count = int(fitted_state["n_features_in_"])
             model.best_iteration_ = int(fitted_state["best_iteration_"])
-            model.evals_result_ = _deserialize_value(fitted_state["evals_result_"])
+            model.evals_result_ = _metric_results(_deserialize_value(fitted_state["evals_result_"]), loading=True)
             model.best_score_ = _deserialize_value(fitted_state["best_score_"])
             pipeline_state = fitted_state.get("feature_pipeline_state")
             model._feature_pipeline = None if pipeline_state is None else FeaturePipeline.from_state(pipeline_state)

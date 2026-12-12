@@ -7,6 +7,7 @@ import math
 from typing import Any, Iterable, Mapping, Sequence
 
 from .export_payload import _scalar_export_payload
+from .inference_manifest import _forbidden_nan_features
 
 
 def _float_literal(value: Any) -> str:
@@ -39,6 +40,17 @@ def _array(
     storage = resolved if resolved else [0]
     body = ", ".join(formatter(value) for value in storage)
     return "static constexpr %s %s[] = {%s};" % (cpp_type, name, body)
+
+
+def _manifest_literal(manifest: str) -> str:
+    if len(manifest) <= 16000 and ')ctboost"' not in manifest:
+        return 'R"ctboost(' + manifest + ')ctboost"'
+    # MSVC limits both single and concatenated literals. A byte initializer
+    # keeps the complete ASCII JSON in static storage without runtime allocation.
+    data = manifest.encode("ascii") + b"\0"
+    return "{\n  " + ",\n  ".join(
+        ", ".join(map(str, data[i:i + 64])) for i in range(0, len(data), 64)
+    ) + "\n}"
 
 
 def _flatten_model(payload: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -126,8 +138,7 @@ def standalone_cpp_source(payload: Mapping[str, Any]) -> str:
         separators=(",", ":"),
         sort_keys=True,
     )
-    if ")ctboost\"" in manifest_json:
-        raise ValueError("inference manifest cannot be represented in generated C++ source")
+    forbidden = _forbidden_nan_features(payload)
     objective = str(payload["objective_name"]).lower()
     binary = objective in {"logloss", "binary_logloss", "binary:logistic"}
     multiclass = objective in {"multiclass", "softmax", "softmaxloss"}
@@ -143,6 +154,7 @@ def standalone_cpp_source(payload: Mapping[str, Any]) -> str:
             ),
             _array("std::uint64_t", "kCutOffsets", schema["cut_offsets"], _integer_literal),
             _array("float", "kCutValues", schema["cut_values"], _float_literal),
+            _array("std::size_t", "kForbiddenFeatures", forbidden, _integer_literal),
             _array(
                 "std::uint8_t",
                 "kCategoricalMask",
@@ -222,10 +234,20 @@ static constexpr std::size_t kProbabilityDimension = %(probability_dimension)dU;
 static constexpr std::size_t kTreeCount = %(tree_count)dU;
 static constexpr std::size_t kCutValueCount = %(cut_value_count)dU;
 static constexpr std::size_t kNanModeCount = %(nan_mode_count)dU;
+static constexpr std::size_t kForbiddenCount = %(forbidden_count)dU;
 static constexpr std::size_t kCategoryRouteCount = %(category_route_count)dU;
 static constexpr std::uint8_t kDefaultNanMode = %(default_nan_mode)dU;
 %(declarations)s
 %(node_declaration)s
+
+bool HasForbiddenNaN(const float* data, std::size_t rows) noexcept {
+  for (std::size_t i = 0; i < kForbiddenCount; ++i) {
+    for (std::size_t row = 0; row < rows; ++row) {
+      if (std::isnan(data[row * kNumFeatures + kForbiddenFeatures[i]])) return true;
+    }
+  }
+  return false;
+}
 
 std::uint16_t BinValue(std::size_t feature, float value) noexcept {
   const std::uint16_t bins = kNumBins[feature];
@@ -280,7 +302,8 @@ CTBOOST_EXPORT std::size_t ctboost_num_features() noexcept { return kNumFeatures
 CTBOOST_EXPORT std::size_t ctboost_prediction_dimension() noexcept { return kPredictionDimension; }
 CTBOOST_EXPORT std::size_t ctboost_probability_dimension() noexcept { return kProbabilityDimension; }
 CTBOOST_EXPORT const char* ctboost_inference_manifest_json() noexcept {
-  return R"ctboost(%(manifest_json)s)ctboost";
+  static constexpr char manifest[] = %(manifest_literal)s;
+  return manifest;
 }
 
 CTBOOST_EXPORT int ctboost_predict(const float* data,
@@ -292,6 +315,7 @@ CTBOOST_EXPORT int ctboost_predict(const float* data,
   if (columns != kNumFeatures) return 2;
   if (kPredictionDimension != 0U && rows > output_size / kPredictionDimension) return 3;
   if (columns != 0U && rows > std::numeric_limits<std::size_t>::max() / columns) return 5;
+  if (HasForbiddenNaN(data, rows)) return 6;
   double scores[kPredictionDimension > 0U ? kPredictionDimension : 1U] = {};
   for (std::size_t row = 0; row < rows; ++row) {
     PredictRow(data + row * columns, scores);
@@ -312,6 +336,7 @@ CTBOOST_EXPORT int ctboost_predict_proba(const float* data,
   if (columns != kNumFeatures) return 2;
   if (kProbabilityDimension != 0U && rows > output_size / kProbabilityDimension) return 3;
   if (columns != 0U && rows > std::numeric_limits<std::size_t>::max() / columns) return 5;
+  if (HasForbiddenNaN(data, rows)) return 6;
   double scores[kPredictionDimension > 0U ? kPredictionDimension : 1U] = {};
   for (std::size_t row = 0; row < rows; ++row) {
     PredictRow(data + row * columns, scores);
@@ -340,11 +365,12 @@ CTBOOST_EXPORT int ctboost_predict_proba(const float* data,
         "tree_count": tree_count,
         "cut_value_count": cut_value_count,
         "nan_mode_count": nan_mode_count,
+        "forbidden_count": len(forbidden),
         "category_route_count": category_route_count,
         "default_nan_mode": int(schema["nan_mode"]),
         "declarations": declarations,
         "node_declaration": node_declaration,
-        "manifest_json": manifest_json,
+        "manifest_literal": _manifest_literal(manifest_json),
     }
 
 

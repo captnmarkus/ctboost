@@ -1,4 +1,5 @@
 #include "tree_internal.hpp"
+#include "distributed_filesystem.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -16,8 +17,8 @@ namespace {
 std::filesystem::path DistributedTreeRoot(const DistributedCoordinator& coordinator) {
   const std::filesystem::path run_root = DistributedRootUsesTcp(coordinator.root)
                                              ? std::filesystem::path(coordinator.run_id)
-                                             : std::filesystem::path(coordinator.root) /
-                                                   coordinator.run_id;
+                                             : DistributedRunDirectory(coordinator.root,
+                                                                       coordinator.run_id);
   return run_root / ("tree_" + std::to_string(coordinator.tree_index));
 }
 
@@ -33,7 +34,7 @@ void WaitForDistributedPath(const std::filesystem::path& path, double timeout_se
       std::chrono::steady_clock::now() + std::chrono::duration<double>(timeout_seconds);
   while (!std::filesystem::exists(path)) {
     if (std::chrono::steady_clock::now() >= deadline) {
-      throw std::runtime_error("timed out waiting for distributed artifact: " + path.string());
+      throw std::runtime_error("timed out waiting for distributed artifact: " + path.u8string());
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }

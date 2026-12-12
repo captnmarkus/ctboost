@@ -102,18 +102,19 @@ void WriteNodeHistogramSetBinary(const std::filesystem::path& path,
         "failed to create distributed tree directory: " + error.message());
   }
   const std::vector<std::uint8_t> buffer = SerializeNodeHistogramSetBinary(stats);
-  const std::filesystem::path temp_path = path.string() + ".tmp";
+  auto temp_path = path;
+  temp_path += ".tmp";
   std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
   if (!out) {
     throw std::runtime_error("failed to open distributed histogram file for writing: " +
-                             temp_path.string());
+                             temp_path.u8string());
   }
   if (!buffer.empty()) {
     out.write(reinterpret_cast<const char*>(buffer.data()),
               static_cast<std::streamsize>(buffer.size()));
   }
   if (!out) {
-    throw std::runtime_error("failed to write distributed histogram file: " + temp_path.string());
+    throw std::runtime_error("failed to write distributed histogram file: " + temp_path.u8string());
   }
   out.close();
   std::filesystem::remove(path, error);
@@ -130,7 +131,7 @@ NodeHistogramSet ReadNodeHistogramSetBinary(const std::filesystem::path& path,
                                   std::chrono::duration<double>(timeout_seconds)
                             : std::chrono::steady_clock::time_point::min();
   std::string last_error =
-      "failed to open distributed histogram file for reading: " + path.string();
+      "failed to open distributed histogram file for reading: " + path.u8string();
   while (true) {
     std::ifstream in(path, std::ios::binary);
     if (in) {

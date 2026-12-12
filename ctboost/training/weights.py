@@ -39,19 +39,22 @@ def _apply_sample_weight_to_pool(pool: Pool, sample_weight: Optional[Any]) -> Po
         releasable_feature_storage=True,
     )
 
-def _balanced_class_weight(labels: np.ndarray) -> Dict[Any, float]:
+def _class_counts(labels: np.ndarray) -> Dict[Any, int]:
     unique_labels, counts = np.unique(labels, return_counts=True)
-    class_count = unique_labels.size
-    sample_count = labels.shape[0]
-    return {
-        label.item() if hasattr(label, "item") else label: float(sample_count / (class_count * count))
-        for label, count in zip(unique_labels, counts)
-    }
+    return dict(zip(unique_labels.tolist(), counts.tolist()))
+
+
+def _balanced_class_weight(labels: np.ndarray, *, class_counts=None) -> Dict[Any, float]:
+    counts = _class_counts(labels) if class_counts is None else class_counts
+    total = sum(counts.values())
+    return {label: total / (len(counts) * count) for label, count in counts.items()}
 
 def _resolve_class_weight_map(
     labels: np.ndarray,
     class_weights: Optional[Any],
     auto_class_weights: Optional[str],
+    *,
+    class_counts: Optional[Mapping[Any, int]] = None,
 ) -> Optional[Dict[Any, float]]:
     if class_weights is not None and auto_class_weights is not None:
         raise ValueError("class_weights and auto_class_weights cannot be used together")
@@ -60,7 +63,7 @@ def _resolve_class_weight_map(
         normalized = str(auto_class_weights).lower()
         if normalized != "balanced":
             raise ValueError("auto_class_weights must be 'balanced'")
-        return _balanced_class_weight(labels)
+        return _balanced_class_weight(labels, class_counts=class_counts)
 
     if class_weights is None:
         return None
@@ -72,18 +75,20 @@ def _resolve_class_weight_map(
         }
 
     weight_values = np.asarray(class_weights, dtype=np.float32).reshape(-1)
-    unique_labels = np.unique(labels)
-    if weight_values.shape[0] != unique_labels.shape[0]:
+    unique_labels = sorted(class_counts) if class_counts is not None else np.unique(labels).tolist()
+    if weight_values.shape[0] != len(unique_labels):
         raise ValueError("class_weights must match the number of unique labels")
     return {
         label.item() if hasattr(label, "item") else label: float(weight)
-        for label, weight in zip(unique_labels.tolist(), weight_values.tolist())
+        for label, weight in zip(unique_labels, weight_values.tolist())
     }
 
 def _resolve_objective_weighting(
     pool: Pool,
     params: Mapping[str, Any],
     objective_name: str,
+    *,
+    class_counts: Optional[Mapping[Any, int]] = None,
 ) -> Optional[Dict[str, Any]]:
     if (
         params.get("class_weights") is None
@@ -99,19 +104,21 @@ def _resolve_objective_weighting(
     if labels.ndim != 1:
         raise ValueError("classification labels must be a 1D array")
 
+    if class_counts is None and (
+        params.get("auto_class_weights") is not None or params.get("class_weights") is not None
+    ):
+        class_counts = _class_counts(labels)
     class_weight_map = _resolve_class_weight_map(
         labels,
         params.get("class_weights"),
         params.get("auto_class_weights"),
+        class_counts=class_counts,
     )
     if class_weight_map is not None:
-        unique_labels = {
-            label.item() if hasattr(label, "item") else label for label in np.unique(labels).tolist()
-        }
-        if set(class_weight_map) != unique_labels:
+        if set(class_weight_map) != set(class_counts):
             raise ValueError("class_weights must provide a weight for every class in the data")
         for weight in class_weight_map.values():
-            if weight <= 0.0:
+            if not np.isfinite(weight) or weight <= 0.0:
                 raise ValueError("class weights must be positive")
 
     scale_pos_weight = params.get("scale_pos_weight")
@@ -119,7 +126,7 @@ def _resolve_objective_weighting(
         if not _is_binary_classification_objective(objective_name):
             raise ValueError("scale_pos_weight is only supported for binary classification")
         scale_value = float(scale_pos_weight)
-        if scale_value <= 0.0:
+        if not np.isfinite(scale_value) or scale_value <= 0.0:
             raise ValueError("scale_pos_weight must be positive")
         scale_pos_weight = scale_value
 
@@ -169,13 +176,29 @@ def _apply_objective_weights_to_pools(
     eval_pools: List[Pool],
     params: Mapping[str, Any],
     objective_name: str,
-) -> Tuple[Pool, List[Pool]]:
-    resolved_weighting = _resolve_objective_weighting(pool, params, objective_name)
+    *,
+    class_counts: Optional[Mapping[Any, int]] = None,
+) -> Tuple[Pool, List[Pool], Dict[str, Any]]:
+    resolved_weighting = _resolve_objective_weighting(
+        pool, params, objective_name, class_counts=class_counts
+    )
+    # Keep the effective class map independent of dict order and of whether
+    # callers supplied a mapping or a sequence. Row weights are input data.
+    weighting = resolved_weighting or {}
+    class_map = weighting.get("class_weight_map") or {}
+    signature = {
+        "auto_class_weights": "balanced" if params.get("auto_class_weights") is not None else None,
+        "class_weights": [
+            [float(label), float(np.float32(weight))] for label, weight in sorted(class_map.items())
+        ],
+        "scale_pos_weight": weighting.get("scale_pos_weight"),
+    }
     return (
         _apply_objective_weights(pool, objective_name, resolved_weighting),
         [
             _apply_objective_weights(eval_pool, objective_name, resolved_weighting)
             for eval_pool in eval_pools
         ],
+        signature,
     )
 

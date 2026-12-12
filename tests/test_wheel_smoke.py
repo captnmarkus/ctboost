@@ -1,8 +1,20 @@
 import os
 
 import numpy as np
+import pytest
 
 import ctboost
+
+
+def test_tabarena_help_without_benchmark_dependencies(monkeypatch, capsys):
+    from benchmarks.tabarena import run
+
+    monkeypatch.setattr(run, "gen_ctboost_cpu", None)
+    monkeypatch.setattr("sys.argv", ["ctboost-tabarena", "--help"])
+    with pytest.raises(SystemExit) as result:
+        run.main()
+    assert result.value.code == 0
+    assert "--subset" in capsys.readouterr().out
 
 
 def test_build_info_smoke():

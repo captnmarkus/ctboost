@@ -11,10 +11,9 @@ Python/scikit-learn interfaces.
 [Benchmarks](https://captnmarkus.github.io/ctboost/benchmarks/) ·
 [Compatibility](https://captnmarkus.github.io/ctboost/reference/compatibility/)
 
-CTBoost 0.1.64 adds expectile regression for asymmetric prediction costs and
-can select a boosting-round count for refitting from cross-validation. It also
-fixes the handling of pandas categorical columns with identical display names.
-[Release notes](https://captnmarkus.github.io/ctboost/release-0.1.64/) and
+CTBoost 0.1.65 fixes early stopping at extreme scores, weighted ranking
+and survival training, distributed category encoding, and exported predictions.
+[Release notes](https://captnmarkus.github.io/ctboost/release-0.1.65/) and
 [training examples](https://captnmarkus.github.io/ctboost/guides/training/)
 
 ## Highlights

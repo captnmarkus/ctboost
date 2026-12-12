@@ -644,23 +644,16 @@ def _training_parameters(args: argparse.Namespace) -> Dict[str, Any]:
 
 def _command_train(args: argparse.Namespace) -> int:
     import ctboost
+    from ._serialization import _normalize_model_format
 
     # Fail before loading data or starting an expensive fit when the requested
     # destination is protected by the default no-overwrite policy.
     destination = _ensure_output_path(args.model, force=args.force)
-    suffix = destination.suffix.lower()
-    if args.model_format == "json" and suffix in {".pkl", ".pickle"}:
-        raise CLIError(
-            "--model-format json cannot use a pickle filename; use .ctb, .ctboost, or .json"
-        )
-    if args.model_format == "pickle" and suffix in {".ctb", ".ctboost", ".json"}:
-        raise CLIError(
-            "--model-format pickle cannot use a JSON model filename; use .pkl or .pickle"
-        )
-    pickle_requested = args.model_format == "pickle" or (
-        args.model_format is None and suffix in {".pkl", ".pickle"}
-    )
-    if pickle_requested and not args.allow_unsafe_pickle:
+    try:
+        model_format = _normalize_model_format(destination, args.model_format)
+    except ValueError as exc:
+        raise CLIError(f"--model-format {exc}") from exc
+    if model_format == "pickle" and not args.allow_unsafe_pickle:
         raise CLIError(
             "pickle models are unsafe to load from untrusted sources; use a .ctb/.json "
             "destination or explicitly pass --allow-unsafe-pickle"

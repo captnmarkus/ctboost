@@ -1,14 +1,37 @@
 import json
 from pathlib import Path
+import runpy
 
 import numpy as np
 import pytest
 
+from ctboost.export_codegen import _standalone_python_source
 from ctboost.export_runtime import ExportedPredictor
 
 
 _FIXTURE_ROOT = Path(__file__).parent / "export_conformance"
 _SCHEMA_PATH = Path(__file__).parents[1] / "spec" / "json-predictor-prepared.schema.json"
+
+
+def test_python_scorers_round_inputs_to_binary32_before_binning(tmp_path):
+    artifact = json.loads(
+        (_FIXTURE_ROOT / "prepared_regression_v1.json").read_text(encoding="utf-8")
+    )
+    # Give the root a nonzero numeric cut so both sides have normal float32 neighbors.
+    artifact["quantization_schema"]["cut_values"][0] = 0.5
+    script = tmp_path / "predictor.py"
+    script.write_text(_standalone_python_source(artifact), encoding="utf-8")
+    scorers = (ExportedPredictor(artifact).predict_raw, runpy.run_path(str(script))["predict_raw"])
+    rows = [
+        [float(np.nextafter(np.float32(0.5), np.float32(0))), 20.0],
+        [0.5 - 1e-9, 20.0],  # rounds up to the numeric cut
+        [0.5, 20.0],
+        [0.5, 20.0000001],  # rounds down to the categorical cut
+        [0.5, float(np.nextafter(np.float32(20), np.float32(21)))],
+    ]
+    for predict in scorers:
+        for data in (rows, np.asarray(rows, dtype=np.float64), np.asarray(rows, dtype=np.float32)):
+            assert predict(data) == [1.5, 0.75, 0.75, 0.75, 2.0]
 
 
 @pytest.mark.parametrize(
