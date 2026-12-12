@@ -14,8 +14,20 @@
 
 namespace ctboost {
 
+class GradientBooster;
+
 namespace booster_detail {
 struct PredictionCache;
+
+// Owned by one Python training loop. Never part of persisted model state.
+struct TrainingPrefix {
+ private:
+  friend class ctboost::GradientBooster;
+  std::size_t tree_count{0};
+  std::vector<float> features;
+  HistMatrix bins;
+  std::vector<float> predictions;
+};
 }
 
 class GradientBooster {
@@ -91,6 +103,7 @@ class GradientBooster {
                         bool allow_average_initialization = false);
   void SetIterations(int iterations);
   void SetLearningRate(double learning_rate);
+  std::shared_ptr<booster_detail::TrainingPrefix> StartTrainingPrefix();
   std::vector<float> Predict(const Pool& pool, int num_iteration = -1) const;
   // Internal compatibility diagnostic; not a training or prediction option.
   std::vector<float> PredictUncached(const Pool& pool, int num_iteration = -1) const;
@@ -250,6 +263,7 @@ class GradientBooster {
   int best_iteration_{-1};
   double best_score_{0.0};
   bool maximize_eval_metric_{false};
+  std::weak_ptr<booster_detail::TrainingPrefix> training_prefix_;
 
   // Derived inference state only; never serialized or used by the learner.
   mutable std::shared_ptr<const booster_detail::PredictionCache> prediction_cache_;

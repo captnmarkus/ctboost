@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -31,6 +32,23 @@ bool SameQuantizationSchema(const QuantizationSchema& lhs,
 }
 
 }  // namespace
+
+std::shared_ptr<booster_detail::TrainingPrefix> GradientBooster::StartTrainingPrefix() {
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST)
+  // Replaying older trees may contract arithmetic differently from a leaf update.
+  return nullptr;
+#else
+  const auto objective = booster_detail::NormalizeToken(objective_name_);
+  if (use_gpu_ || external_memory_ || distributed_world_size_ != 1 || verbose_ ||
+      prediction_dimension_ != 1 || boosting_type_ != "GradientBoosting" ||
+      (objective != "rmse" && objective != "logloss")) {
+    return nullptr;
+  }
+  auto prefix = std::make_shared<booster_detail::TrainingPrefix>();
+  training_prefix_ = prefix;
+  return prefix;
+#endif
+}
 
 void GradientBooster::Fit(Pool& pool,
                           Pool* eval_pool,
@@ -166,9 +184,39 @@ void GradientBooster::FitWithObjective(Pool& pool,
   }
 
   booster_detail::FitWorkspace workspace;
+  // Only reuse a completed continuation. The first call fits borders, the
+  // second establishes the same bins as a normal warm start. Pool clones can
+  // alias mutable NumPy data, so identity alone cannot validate a prefix.
+  auto prefix = training_prefix_.lock();
+  bool reuse_prefix = false;
+  if (prefix) {
+    constexpr std::size_t kMaxFeatureCopyBytes = 4U * 1024U * 1024U;
+    if (!has_existing_state || iterations_ != 1 || eval_pool != nullptr ||
+        &objective != objective_.get() || pool.has_baseline() ||
+        !pool.is_column_major_contiguous() || pool.num_cols() == 0 ||
+        pool.num_rows() == 0 || pool.dense_feature_bytes() > kMaxFeatureCopyBytes) {
+      prefix->tree_count = 0;
+      prefix.reset();
+    } else {
+      const auto* data = pool.feature_column_ptr(0);
+      const auto count = pool.num_rows() * pool.num_cols();
+      reuse_prefix = prefix->tree_count == trees_.size() &&
+                     prefix->bins.num_rows == pool.num_rows() &&
+                     prefix->bins.num_cols == pool.num_cols() &&
+                     prefix->features.size() == count &&
+                     std::memcmp(data, prefix->features.data(), count * sizeof(float)) == 0;
+      // Failed fits must never expose an incomplete workspace for reuse.
+      prefix->tree_count = 0;
+      if (!reuse_prefix) {
+        prefix->features.assign(data, data + count);
+      }
+    }
+  }
   booster_detail::LogFitMemorySnapshot(profiler, "pre_quantize", pool, eval_pool, workspace);
   const auto hist_build_start = std::chrono::steady_clock::now();
-  if (uses_cuda_quantized_features) {
+  if (reuse_prefix) {
+    workspace.train_hist = std::move(prefix->bins);
+  } else if (uses_cuda_quantized_features) {
     workspace.train_hist.num_rows = pool.num_rows();
     workspace.train_hist.num_cols = pool.num_cols();
     ApplyQuantizationSchema(
@@ -212,18 +260,14 @@ void GradientBooster::FitWithObjective(Pool& pool,
   if (!has_existing_state) {
     InitializeBaseScore(pool, allow_average_initialization);
   }
-  workspace.predictions = has_existing_state
-                              ? booster_detail::PredictFromHist(trees_,
-                                                                workspace.train_hist,
-                                                                trees_.size(),
-                                                                tree_learning_rates_,
-                                                                learning_rate_,
-                                                                use_gpu_,
-                                                                prediction_dimension_,
-                                                                devices_,
-                                                                base_score_)
-                              : std::vector<float>(pool.num_rows() * static_cast<std::size_t>(prediction_dimension_), 0.0F);
-  if (!has_existing_state) {
+  if (reuse_prefix) {
+    workspace.predictions = std::move(prefix->predictions);
+  } else if (has_existing_state) {
+    workspace.predictions = booster_detail::PredictFromHist(
+        trees_, workspace.train_hist, trees_.size(), tree_learning_rates_, learning_rate_,
+        use_gpu_, prediction_dimension_, devices_, base_score_);
+  } else {
+    workspace.predictions.assign(pool.num_rows() * static_cast<std::size_t>(prediction_dimension_), 0.0F);
     booster_detail::AddBaseScoreToPredictions(
         base_score_, prediction_dimension_, workspace.predictions);
   }
@@ -392,6 +436,11 @@ void GradientBooster::FitWithObjective(Pool& pool,
   context.feature_weights = &feature_weights_;
   context.first_feature_use_penalties = &first_feature_use_penalties_;
   booster_detail::RunTrainingLoop(context, state);
+  if (prefix) {
+    prefix->bins = std::move(workspace.train_hist);
+    prefix->predictions = std::move(workspace.predictions);
+    prefix->tree_count = trees_.size();
+  }
 
   const auto finish_fit = [&](double total_fit_ms) {
     workspace.ReleaseFitScratch();

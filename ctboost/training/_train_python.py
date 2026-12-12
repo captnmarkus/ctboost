@@ -29,6 +29,12 @@ from .resume import (
 from .schema import _pool_schema_metadata
 
 
+def _start_training_prefix(booster):
+    # Older extensions support the same one-round calls without reuse.
+    start = getattr(booster, "_start_training_prefix", None)
+    return start() if start is not None else None
+
+
 def _train_with_python_surface(
     *,
     native_params: Dict[str, Any],
@@ -170,131 +176,144 @@ def _train_with_python_surface(
     )
     stopped_by_early_stopping = False
     callback_stop_requested = False
-    for _ in range(iterations):
-        booster = wrapped_booster._handle
-        current_learning_rate = float(wrapped_booster.learning_rate)
-        iteration_train_pool = _clone_pool(train_pool_template, releasable_feature_storage=True)
-        booster.set_iterations(1)
-        if custom_objective_callable is None:
-            booster.fit(
-                iteration_train_pool._handle,
-                None,
-                0,
-                booster.num_iterations_trained() > 0,
-            )
-        else:
-            booster.fit_custom_objective(
-                iteration_train_pool._handle,
-                custom_objective_callable,
-                None,
-                0,
-                booster.num_iterations_trained() > 0,
-            )
-        booster.set_iterations(iterations)
-        evals_result["learn"]["loss"] = [float(value) for value in booster.loss_history()]
-        current_iteration = int(booster.num_iterations_trained()) - 1
-        learning_rate_history.append(current_learning_rate)
-        evaluation_result_list: List[tuple[str, str, float, bool]] = [
-            ("learn", "loss", float(evals_result["learn"]["loss"][-1]), False)
-        ]
-        for eval_name, weighted_eval_pool in zip(resolved_eval_names, weighted_eval_pools):
-            prediction_inputs = _collect_prediction_metric_inputs(
-                wrapped_booster.predict(weighted_eval_pool),
-                weighted_eval_pool,
-            )
-            if distributed_config is not None:
-                prediction_inputs = _merge_prediction_metric_inputs(
-                    _distributed_allgather_value(
-                        distributed_config,
-                        f"{native_params['distributed_run_id']}/py_eval/{current_iteration}/{eval_name}",
+    # The booster holds only a weak reference. Keep the workspace local so a
+    # model returned to the caller never retains its training rows.
+    prefix = None
+    if (
+        iterations > 2
+        and init_state is None
+        and custom_objective_callable is None
+        and distributed_config is None
+    ):
+        prefix = _start_training_prefix(booster)
+    try:
+        for _ in range(iterations):
+            booster = wrapped_booster._handle
+            current_learning_rate = float(wrapped_booster.learning_rate)
+            iteration_train_pool = _clone_pool(train_pool_template, releasable_feature_storage=True)
+            booster.set_iterations(1)
+            if custom_objective_callable is None:
+                booster.fit(
+                    iteration_train_pool._handle,
+                    None,
+                    0,
+                    booster.num_iterations_trained() > 0,
+                )
+            else:
+                booster.fit_custom_objective(
+                    iteration_train_pool._handle,
+                    custom_objective_callable,
+                    None,
+                    0,
+                    booster.num_iterations_trained() > 0,
+                )
+            booster.set_iterations(iterations)
+            evals_result["learn"]["loss"] = [float(value) for value in booster.loss_history()]
+            current_iteration = int(booster.num_iterations_trained()) - 1
+            learning_rate_history.append(current_learning_rate)
+            evaluation_result_list: List[tuple[str, str, float, bool]] = [
+                ("learn", "loss", float(evals_result["learn"]["loss"][-1]), False)
+            ]
+            for eval_name, weighted_eval_pool in zip(resolved_eval_names, weighted_eval_pools):
+                prediction_inputs = _collect_prediction_metric_inputs(
+                    wrapped_booster.predict(weighted_eval_pool),
+                    weighted_eval_pool,
+                )
+                if distributed_config is not None:
+                    prediction_inputs = _merge_prediction_metric_inputs(
+                        _distributed_allgather_value(
+                            distributed_config,
+                            f"{native_params['distributed_run_id']}/py_eval/{current_iteration}/{eval_name}",
+                            prediction_inputs,
+                        )
+                    )
+                for metric_spec in metric_runtime["eval_metric_specs"]:
+                    metric_name = str(metric_spec["name"])
+                    metric_value = _evaluate_metric_from_inputs(
+                        metric_spec,
                         prediction_inputs,
+                        num_classes=native_params["num_classes"],
+                        params=native_params,
                     )
-                )
-            for metric_spec in metric_runtime["eval_metric_specs"]:
-                metric_name = str(metric_spec["name"])
-                metric_value = _evaluate_metric_from_inputs(
-                    metric_spec,
-                    prediction_inputs,
-                    num_classes=native_params["num_classes"],
-                    params=native_params,
-                )
-                evals_result[eval_name][metric_name].append(metric_value)
-                evaluation_result_list.append(
-                    (
-                        eval_name,
-                        metric_name,
-                        float(metric_value),
-                        bool(metric_runtime["metric_directions"][metric_name]),
+                    evals_result[eval_name][metric_name].append(metric_value)
+                    evaluation_result_list.append(
+                        (
+                            eval_name,
+                            metric_name,
+                            float(metric_value),
+                            bool(metric_runtime["metric_directions"][metric_name]),
+                        )
                     )
+            if metric_runtime["primary_eval_name"] is not None:
+                current_score = float(
+                    evals_result[metric_runtime["primary_eval_name"]][metric_runtime["primary_eval_metric"]][-1]
                 )
-        if metric_runtime["primary_eval_name"] is not None:
-            current_score = float(
-                evals_result[metric_runtime["primary_eval_name"]][metric_runtime["primary_eval_metric"]][-1]
-            )
-            improved = (
-                best_iteration < 0
-                or (metric_runtime["primary_metric_direction"] and current_score > float(best_score))
-                or ((not metric_runtime["primary_metric_direction"]) and current_score < float(best_score))
-            )
-            if improved:
+                improved = (
+                    best_iteration < 0
+                    or (metric_runtime["primary_metric_direction"] and current_score > float(best_score))
+                    or ((not metric_runtime["primary_metric_direction"]) and current_score < float(best_score))
+                )
+                if improved:
+                    best_iteration = current_iteration
+                    best_score = current_score
+                    if snapshot_best_dart_ensemble:
+                        best_dart_state = dict(booster.export_state())
+                elif current_iteration - best_iteration >= native_params["early_stopping"]:
+                    stopped_by_early_stopping = native_params["early_stopping"] > 0
+            else:
                 best_iteration = current_iteration
-                best_score = current_score
-                if snapshot_best_dart_ensemble:
-                    best_dart_state = dict(booster.export_state())
-            elif current_iteration - best_iteration >= native_params["early_stopping"]:
-                stopped_by_early_stopping = native_params["early_stopping"] > 0
-        else:
-            best_iteration = current_iteration
-            best_score = float(evals_result["learn"]["loss"][-1])
-        wrapped_booster._set_training_metadata(
-            evals_result=evals_result,
-            eval_loss_history=(
-                evals_result[metric_runtime["primary_eval_name"]][metric_runtime["primary_eval_metric"]]
-                if metric_runtime["primary_eval_name"] is not None
-                else []
-            ),
-            best_iteration=best_iteration,
-            best_score=best_score,
-            eval_metric_name=metric_runtime["primary_eval_metric"],
-            data_schema=_pool_schema_metadata(weighted_pool),
-            learning_rate_history=learning_rate_history,
-        )
-        if metric_runtime["callback_list"]:
-            env = TrainingCallbackEnv(
-                model=wrapped_booster,
-                iteration=current_iteration,
-                begin_iteration=begin_iteration,
-                end_iteration=end_iteration,
-                evaluation_result_list=evaluation_result_list,
-                history=wrapped_booster.evals_result_,
+                best_score = float(evals_result["learn"]["loss"][-1])
+            wrapped_booster._set_training_metadata(
+                evals_result=evals_result,
+                eval_loss_history=(
+                    evals_result[metric_runtime["primary_eval_name"]][metric_runtime["primary_eval_metric"]]
+                    if metric_runtime["primary_eval_name"] is not None
+                    else []
+                ),
                 best_iteration=best_iteration,
-                best_score=None if best_score is None else float(best_score),
-                learning_rate=current_learning_rate,
+                best_score=best_score,
+                eval_metric_name=metric_runtime["primary_eval_metric"],
+                data_schema=_pool_schema_metadata(weighted_pool),
+                learning_rate_history=learning_rate_history,
             )
-            if distributed_config is None or int(distributed_config["rank"]) == 0:
-                for callback in metric_runtime["callback_list"]:
-                    if callback(env):
-                        callback_stop_requested = True
-                        break
-            if distributed_config is not None:
-                callback_stop_requested = bool(
-                    _distributed_broadcast_value(
-                        distributed_config,
-                        f"{native_params['distributed_run_id']}/py_callback_stop/{current_iteration}",
-                        value=callback_stop_requested,
+            if metric_runtime["callback_list"]:
+                env = TrainingCallbackEnv(
+                    model=wrapped_booster,
+                    iteration=current_iteration,
+                    begin_iteration=begin_iteration,
+                    end_iteration=end_iteration,
+                    evaluation_result_list=evaluation_result_list,
+                    history=wrapped_booster.evals_result_,
+                    best_iteration=best_iteration,
+                    best_score=None if best_score is None else float(best_score),
+                    learning_rate=current_learning_rate,
+                )
+                if distributed_config is None or int(distributed_config["rank"]) == 0:
+                    for callback in metric_runtime["callback_list"]:
+                        if callback(env):
+                            callback_stop_requested = True
+                            break
+                if distributed_config is not None:
+                    callback_stop_requested = bool(
+                        _distributed_broadcast_value(
+                            distributed_config,
+                            f"{native_params['distributed_run_id']}/py_callback_stop/{current_iteration}",
+                            value=callback_stop_requested,
+                        )
+                    )
+            if stopped_by_early_stopping or callback_stop_requested:
+                break
+            next_iteration = current_iteration + 1
+            if resolved_learning_rate_schedule is not None and next_iteration < end_iteration:
+                wrapped_booster.set_learning_rate(
+                    _resolve_learning_rate_for_iteration(
+                        resolved_learning_rate_schedule,
+                        iteration=next_iteration,
+                        total_iterations=end_iteration,
                     )
                 )
-        if stopped_by_early_stopping or callback_stop_requested:
-            break
-        next_iteration = current_iteration + 1
-        if resolved_learning_rate_schedule is not None and next_iteration < end_iteration:
-            wrapped_booster.set_learning_rate(
-                _resolve_learning_rate_for_iteration(
-                    resolved_learning_rate_schedule,
-                    iteration=next_iteration,
-                    total_iterations=end_iteration,
-                )
-            )
+    finally:
+        del prefix
     booster = wrapped_booster._handle
     booster.set_iterations(iterations)
     if rebase_dart_checkpoint and best_dart_state is not None:

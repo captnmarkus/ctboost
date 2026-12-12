@@ -33,6 +33,7 @@ void GradientBooster::LoadState(std::vector<Tree> trees,
                                 bool use_gpu,
                                 std::uint64_t rng_state,
                                 std::vector<double> base_score) {
+  training_prefix_.reset();
   InvalidatePredictionCache();
   const bool vector_leaves = multi_strategy_ == "multi_output_tree";
   if (vector_leaves && use_gpu) {
@@ -114,6 +115,7 @@ void GradientBooster::LoadState(std::vector<Tree> trees,
 }
 
 void GradientBooster::LoadQuantizationSchema(QuantizationSchemaPtr quantization_schema) {
+  training_prefix_.reset();
   InvalidatePredictionCache();
   quantization_schema_ = std::move(quantization_schema);
   if (quantization_schema_ != nullptr) {

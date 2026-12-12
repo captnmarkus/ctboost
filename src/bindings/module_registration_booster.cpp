@@ -109,6 +109,8 @@ class PythonObjective final : public ctboost::ObjectiveFunction {
 }  // namespace
 
 void BindGradientBooster(py::module_& m) {
+  using TrainingPrefix = ctboost::booster_detail::TrainingPrefix;
+  py::class_<TrainingPrefix, std::shared_ptr<TrainingPrefix>>(m, "_TrainingPrefix");
   py::class_<ctboost::GradientBooster> booster_class(m, "GradientBooster");
   booster_class
       .def(py::init<std::string,
@@ -227,6 +229,7 @@ void BindGradientBooster(py::module_& m) {
            py::arg("leaf_estimation_backtracking") = false,
            py::arg("multiclass_leaf_solver") = "diagonal",
            py::arg("multiclass_feature_test") = "single")
+      .def("_start_training_prefix", &ctboost::GradientBooster::StartTrainingPrefix)
       .def("fit",
            [](ctboost::GradientBooster& booster,
               py::object pool_obj,
