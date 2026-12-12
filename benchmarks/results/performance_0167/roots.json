@@ -1,0 +1,62 @@
+{
+  "ctboost": "0.1.65",
+  "native_sha256": "b7d6aca77887e800efa12acc498859ba44aa24b6151a744cd3c7f8e92ba48526",
+  "cpu": 8,
+  "threads": 1,
+  "scope": "Two largest root-only shares at seed 17 in regression arm D. Selected diagnostic only.",
+  "seed": 17,
+  "round_cap": 1000,
+  "patience": 50,
+  "alpha": 0.05,
+  "notes": [
+    "Counts cover retained trees only. A single leaf adds the same term to each raw score.",
+    "Sums describe float32 rate times leaf weight in target units, before score addition rounding.",
+    "The earlier screen retained prediction hashes, leaf counts and validation history, not model bytes."
+  ],
+  "cases": {
+    "physiochemical_protein": {
+      "plan_sha256": "07cd7841988b2f32cc034470ef295fb54ad68d90c6dcf39a2b81105db1ac2e94",
+      "verified_development_prediction_sha256": "3972bf24240d3a5b66e22ac18d6c1ee6284a7b37c771c516666cb97bb96d9999",
+      "verified_retained_leaf_counts_sha256": "852b348a65d6245b5216fb155eaf5bb4e8b93fdb51d678fd67cc85f3d124f672",
+      "verified_retained_stop_history_sha256": "b87a55f798cf398a836fd1ccff1394cfbb8cac92469580a1368bafad9d9f130f",
+      "profiled_rounds": 713,
+      "retained_rounds": 663,
+      "retained_root_decisions": {
+        "split": 162,
+        "stopping_p_above_alpha": 501
+      },
+      "root_only": 501,
+      "positive_updates": 243,
+      "negative_updates": 258,
+      "zero_updates": 0,
+      "signed_sum": -0.011937073959416011,
+      "absolute_sum": 0.5552180089161993,
+      "max_abs_update": 0.0038032883312553167,
+      "longest_root_only_run": 56,
+      "splits_after_root_only_runs": 59,
+      "splits_after_round_200": 36
+    },
+    "wine_quality": {
+      "plan_sha256": "d53e13021fb0d5d7f29353876c9f971ca3d56cb7857937c1b3c3afe436904a7b",
+      "verified_development_prediction_sha256": "dfa4f9d4177edc25b6f03868a8805797c02bcfca29ca414d68b49b81f7a53ee8",
+      "verified_retained_leaf_counts_sha256": "b36daec06b8dfa122a6dd610f756603aa4720c5fcc7a4bd4abfdb9cf612c24d9",
+      "verified_retained_stop_history_sha256": "b63db7d8687a4a8d4a967a444bccaac6769d3561e4457a721219e75b5dd2d01c",
+      "profiled_rounds": 762,
+      "retained_rounds": 712,
+      "retained_root_decisions": {
+        "split": 177,
+        "stopping_p_above_alpha": 535
+      },
+      "root_only": 535,
+      "positive_updates": 267,
+      "negative_updates": 268,
+      "zero_updates": 0,
+      "signed_sum": -0.0034685718527143194,
+      "absolute_sum": 0.1253372473080745,
+      "max_abs_update": 0.0010489510605111718,
+      "longest_root_only_run": 35,
+      "splits_after_root_only_runs": 68,
+      "splits_after_round_200": 49
+    }
+  }
+}

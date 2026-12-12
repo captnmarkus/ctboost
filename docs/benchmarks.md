@@ -34,6 +34,21 @@ include fixed-round checks and a separate deadline experiment. The
 includes the per-workload timings, tail-latency controls and scripts for
 reproducing the comparisons.
 
+### What a faster fit can do with the same deadline
+
+The [development study](https://github.com/captnmarkus/ctboost/tree/v0.1.67/benchmarks/results/performance_0167)
+used 13 regression tasks and three seeds. Training-only pilots set each
+task's elapsed-time allowance before the comparison. With a 1,000-round
+cap, patience 50 and learning rate 0.05, median completed rounds increased
+from 107 to 260. Median development RMSE fell 0.64% across tasks. The two
+versions matched byte for byte in all 25 short and long comparisons where
+they selected the same round.
+
+Halving the learning rate under these deadlines worsened RMSE on 10 of
+13 tasks. The release keeps the existing training settings. The 312 fits
+used previously examined development rows and a busy Windows CPU. They
+cannot establish a general accuracy improvement or an official ranking.
+
 ## CTBoost 0.1.64 learning options on TabArena development splits
 
 On the 13 regression tasks, CTBoost's expectile objective reduced asymmetric

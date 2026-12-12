@@ -55,6 +55,11 @@ on the host, and repeated measurements could not rule out a slowdown above
 number of stages consumed and latency distribution. The studies do not
 establish GPU speedups or gains in predictive quality.
 
+The [deadline study](https://github.com/captnmarkus/ctboost/blob/v0.1.67/benchmarks/results/performance_0167/README.md)
+tested the effect of spending saved time on more rounds. On 13 previously
+examined regression tasks, halving the learning rate under the same time
+allowances worsened RMSE on 10 tasks. Training defaults remain unchanged.
+
 ## Upgrading
 
 Upgrade CTBoost to use the new native code. Existing saved models work
