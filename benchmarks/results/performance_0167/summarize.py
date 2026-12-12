@@ -19,7 +19,7 @@ def summarize(directory):
     assert len(limits) == 13
     raw = [json.loads(line) for line in (directory / "budget.jsonl").read_bytes().splitlines()]
     assert len(raw) == len(limits)*len(SEEDS)*len(ARMS)
-    runs, matched = {}, {}
+    runs, matched, binaries = {}, {}, {}
     labels = {"old": "0.1.65", "new": "0.1.67", "cat": "0.1.67"}
     for row in raw:
         task, seed, arm = (row[k] for k in ("dataset", "seed", "arm"))
@@ -27,6 +27,7 @@ def summarize(directory):
         assert row["budget_s"] == limits[task]["budget_s"]
         assert row["overrun"] == (row["elapsed_s"] > row["budget_s"])
         assert row["version"] == labels[arm.split("_")[0]]
+        assert binaries.setdefault(row["version"], row["core"]) == row["core"]
         assert row["catboost"] == "1.2.10"
         if row["version"] == "0.1.65":
             assert row["core"] == protocol["old_core"]
@@ -41,6 +42,20 @@ def summarize(directory):
             key = task, seed, row["learning_rate"], row["retained"]
             assert matched.setdefault(key, row["prediction"]) == row["prediction"]
     tasks = sorted(limits)
+    assert len(set(binaries.values())) == 2
+    with gzip.open(OLD / "regression.jsonl.gz") as stream:
+        historical = {(r["dataset"], r["seed"], r["library"], r["arm"]): r
+                      for r in map(json.loads, stream)}
+    for (task, seed, arm), row in runs.items():
+        if arm == "new_E":
+            continue
+        library = "CatBoost" if arm.startswith("cat_") else "CTBoost"
+        policy = "D_auto" if arm == "cat_auto" else arm.split("_")[1]
+        previous = historical[task, seed, library, policy]
+        assert row["learning_rate"] == previous["learning_rate"]
+        if row["retained"] == previous["retained_rounds"]:
+            assert row["prediction"] == previous["prediction_sha256"]
+            assert row["rmse"] == previous["rmse"]
     sizes = Counter((r["arm"], r["overrun"]) for r in raw)
     groups = {}
     for arm in ARMS:
@@ -83,13 +98,10 @@ def summarize(directory):
                     checks["same_prediction"] += 1
                 checks["pairs"] += 1
     # Extra evidence about actual splits and stopping loss in the original screen.
-    with gzip.open(OLD / "regression.jsonl.gz") as stream:
-        old = {(r["dataset"],r["seed"],r["arm"]): r for r in map(json.loads,stream)
-               if r["library"] == "CTBoost"}
     original = Counter()
     for t in tasks:
         for s in SEEDS:
-            a,d = old[t,s,"A"], old[t,s,"D"]
+            a, d = (historical[t, s, "CTBoost", arm] for arm in ("A", "D"))
             original["pairs"] += 1
             original["more_split_trees"] += int(d["split_trees"] > a["split_trees"])
             original["lower_stop_loss"] += int(d["stop_history"][-1] < a["stop_history"][-1])

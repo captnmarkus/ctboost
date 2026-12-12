@@ -66,6 +66,40 @@ These selected cases show why stopping after a sequence of root-only trees can d
 
 The performance studies found no repeatable slowdown above the planned 3% threshold on the ordinary controls and no median process peak growth above 10%. Some p95 intervals remain wide enough to allow a slowdown exceeding 3%. The estimates apply to the measured Windows CPU cases. There is no claim of a GPU improvement. The release includes the existing conservative fallbacks, model compatibility and unchanged conditional-inference logic. The [release notes](../../../docs/release-0.1.67.md) explain eligibility.
 
+### Checks on the release builds
+
+The same two CPU binaries used for the deadlines passed a fresh [training replay](verify.jsonl) and a [model and stage comparison](parity.jsonl). In six process pairs, all 144 fixed-round fits matched on predictions, training loss, validation history, best round and retained round. Twelve additional wall-clock stops were excluded from the equality check because elapsed time determines their round count. Model state and every stage agreed for all eight mixed cases, including sparse data, constraints, categorical features and both multiclass strategies. The staged checks included a JSON round trip.
+
+The deadline records also reproduce the learning rates for all 273 fits with a corresponding policy in the earlier study, including CatBoost's automatic and fixed-rate controls. In the 104 of those fits that selected the same round as before, the recorded prediction hash and RMSE both matched.
+
+### Latency follow-up
+
+The original staged study measured too few long sequences per process to use their p95s. This [follow-up](tails.jsonl) used 1,000 calls for **each** request in each of six process pairs, comparing the original tag with all three changes. A Linux build and test suite overlapped the first part of the run. The [control repeat](repeat.jsonl) took 4,096 calls per process after those jobs finished. Other applications continued to share the host.
+
+| Request | p95 before → after, ms | Paired p95 speedup [95% interval] | Repeat speedup [95% interval] |
+|---|---:|---:|---:|
+| Raw, first of 40 | 0.0912 → 0.0911 | 1.08× [0.93, 1.29] | 1.20× [1.13, 1.28] |
+| Raw, first 10 | 0.379 → 0.195 | 2.24× [1.57, 3.37] | — |
+| Raw, all 40 | 6.93 → 0.621 | 7.33× [4.72, 10.71] | — |
+| Raw, final only | 0.237 → 0.214 | 1.24× [0.93, 1.79] | 1.01× [0.97, 1.07] |
+| Prepared, first of 200 | 0.0191 → 0.0200 | 1.01× [0.85, 1.25] | 0.90× [0.78, 1.03] |
+| Prepared, first 10 | 0.323 → 0.116 | 2.83× [2.46, 3.33] | — |
+| Prepared, all 200 | 86.85 → 4.51 | 17.84× [13.64, 22.00] | — |
+| Prepared, final only | 0.582 → 2.494 | 0.57× [0.26, 1.42] | 0.99× [0.88, 1.10] |
+
+Absolute values are medians of process p95s. Speedups are geometric means of paired ratios with the [same bootstrap](../performance_0166/summarize.py) as the original study. The large final-only p95 difference on prepared rows did not recur. In the repeat, first-stage p95 on those rows was slower. Both final-only median ratios also favored the old build in both runs, with wide intervals spanning parity. These results prompted a further check for load imbalance.
+
+The [interleaved diagnostic](interleaved.jsonl) used 12 groups of three fresh processes on CPU 6. A second copy of the old build served as a negative control. For each request, each process timed 24 batches of 64 calls. Each order of the three processes occurred four times, shuffled with seed 167. The table compares each process with the first old build, using the same paired bootstrap across groups. The [driver](interleaved.py) also measured thread cycles per call across each batch, including loop overhead. Cycle counts provide a second check on CPU work and can vary with CPU frequency.
+
+| Request | Median speedup | p95 speedup [95% interval] | Old versus duplicate old, p95 | Thread cycle ratio, old/new |
+|---|---:|---:|---:|---:|
+| Raw, first of 40 | 0.999× | 0.994× [0.961, 1.029] | 0.987× | 1.038× |
+| Raw, final only | 1.014× | 0.968× [0.919, 1.003] | 0.977× | 1.018× |
+| Prepared, first of 200 | 1.031× | 1.029× [1.006, 1.053] | 0.948× | 1.052× |
+| Prepared, final only | 0.981× | 1.090× [0.730, 1.600] | 0.693× | 1.008× |
+
+With the batches interleaved, the largest estimated median slowdown fell to 1.95%. Raw final-only p95 was 3.3% slower in this check, after favoring the new build in both earlier runs. The large swings on prepared final-only calls also occurred between identical builds. There was no consistent p95 regression for the same request across runs, and the measurements cannot guarantee a 3% latency bound. Recheck tail latency on a dedicated host for latency-sensitive deployments.
+
 ## Reproduction
 
 Run `python -B benchmarks/results/performance_0167/summarize.py` from the checkout with Python 3.12 and NumPy, keeping assertions enabled. It verifies the calibration and script hashes, all task and seed combinations, same-round parity and thresholds. The raw comparison requires the [verified roles and Python dependencies](../performance_0165/README.md). Build the two revisions in separate directories using the CPU build procedure in that report. Name their package roots `old` and `new` and pass their parent as `--root`. Use an empty working directory and a system with the indicated CPUs.
@@ -77,3 +111,17 @@ python -B "$study/summarize.py" --directory .
 ```
 
 Here `$study` is this study directory, `$builds` is the parent of the two installs, and `$roles` is the role cache. Run the separate [root diagnostic](roots.py) from a copy of the script with the original Windows CPython 3.12 wheel using `python -I -B roots.py --cache $roles --cpu 8`. Repeated time budgets will vary with machine load.
+
+Run `python -B benchmarks/results/performance_0167/check_release.py` to validate the recorded builds, outputs and sample counts and calculate the paired timing estimates. To repeat the measurements, use copies of `old` and `new` named `tag` and `staged` in a fresh directory. From that directory, reuse the earlier scripts with two edits to a temporary copy of the timing harness. The first selects the original tag as baseline. The second runs 125 requests in each of eight timing blocks for every case. The separate control repeat retains 512 requests per block.
+
+```powershell
+python -B "$study/../performance_0165/compare.py" --baseline tag --candidate staged --out verify.jsonl
+python -B "$study/../performance_0166/parity.py" --root . --out parity.jsonl
+$code = Get-Content "$study/../performance_0166/stages.py" -Raw -Encoding UTF8
+$code = $code.Replace('"both" if tag', '"tag" if tag')
+$code = $code -replace 'repeats = 125 if .*', 'repeats = 125'
+Set-Content -LiteralPath tails.py -Value $code -Encoding UTF8
+python -B tails.py --root . --out tails.jsonl
+python -B tails.py --root . --out repeat.jsonl --controls
+python -B "$study/interleaved.py" --root . --out interleaved.jsonl
+```
