@@ -63,6 +63,44 @@ LightGBM's `num_leaves`, `reg_alpha`, `feature_pre_filter` and `n_jobs` are not 
 statistical feature test, not L1 regularization. The
 [API reference](../reference/api.md) lists the supported parameters.
 
+## Snapshots and warm starts
+
+Use `resume_from_snapshot` to continue an interrupted run. Reuse the same
+training rows, order, feature schema and weighting settings. Supply the
+intended total number of rounds. In this example the second call takes the
+run from 5 to 12 rounds.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import ctboost
+import numpy as np
+
+X = np.array([["Berlin"], ["Oslo"], ["Rome"]] * 40, dtype=object)
+y = np.tile([0.0, 1.0, 2.0], 40)
+params = {"objective": "RMSE", "cat_features": [0], "ordered_ctr": True}
+
+with TemporaryDirectory() as folder:
+    checkpoint = Path(folder) / "training.ctb"
+    ctboost.train(X, params, label=y, num_boost_round=5, snapshot_path=checkpoint)
+    resumed = ctboost.train(
+        X, params, label=y, num_boost_round=12, resume_from_snapshot=checkpoint
+    )
+```
+
+For raw categorical inputs, replay reconstructs training statistics using
+only rows preceding the current row. Validation and prediction use the fitted
+statistics. The snapshot checks configuration and schema. Those checks cannot
+prove that the rows are identical or guarantee bit-for-bit equivalence for
+every training configuration.
+
+Use `init_model` to extend an existing fit. It reuses the fitted feature
+pipeline and applies it to the supplied data. If a validation set first
+appears during continuation, its earlier metric values are unavailable.
+They appear as `NaN` in memory and `null` in JSON. Use `.ctb`, `.ctboost`
+or `.json` for JSON models and `.pkl` or `.pickle` for pickle models.
+
 ## Expectile regression
 
 Use expectile regression when a prediction that is too low has a different

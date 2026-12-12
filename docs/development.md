@@ -35,12 +35,14 @@ Install the native build and test dependencies, then point CMake at the
 pybind11 package installed for the active Python interpreter:
 
 ```bash
-python -m pip install "pybind11>=2.12,<3" numpy pandas scikit-learn scipy pytest
+python -m pip install "pybind11>=2.12,<3" numpy pandas scikit-learn scipy pytest psutil jsonschema
 cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCTBOOST_BUILD_NATIVE_TESTS=ON \
   -DCTBOOST_ENABLE_CUDA=OFF \
   -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
 cmake --build build --config Release --parallel
+ctest --test-dir build --build-config Release --output-on-failure
 ```
 
 CTBoost requires CMake 3.24 or newer and a C++17 compiler. Use the same Python
@@ -48,10 +50,14 @@ interpreter for dependency installation, configuration, and tests.
 
 ## Tests and distributions
 
-Run the Python suite from the repository root:
+Run the Python suite from the repository root after installing the editable
+package. Check the extension path first, particularly if you use multiple
+worktrees or have previously built another version of CTBoost.
 
 ```bash
-pytest tests
+python -c "import ctboost; print(ctboost.__version__, ctboost._core.__file__)"
+python -m pytest tests/test_numerical_invariants.py tests/test_snapshot_ctr.py tests/test_distributed_alignment.py tests/test_pandas_category_alignment.py -q
+python -m pytest tests -q
 ```
 
 Build a source distribution with the `build` frontend:
@@ -68,6 +74,12 @@ The five version declarations checked by the release workflow are in
 `bindings/R/ctboost/DESCRIPTION`, and `bindings/jvm/pom.xml`.
 Update the version, release page, release index, and the default version and
 release notes path in the Publish workflow together.
+
+Confirm `ctboost/_categorical_codes.py` and `src/core/distributed_filesystem.hpp`
+are tracked. Verify the archive checks with
+`python -m pytest tests/test_release_packaging.py -q`. For a build-only
+rehearsal, use the Publish workflow on the release branch with the matching
+version and leave publication disabled.
 
 After CI passes, pushing the corresponding `vX.Y.Z` tag starts the release.
 GitHub Actions builds and validates the wheel matrix and source distribution,

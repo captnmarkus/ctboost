@@ -7,6 +7,15 @@
 - CUDA: Linux x86-64 and Windows AMD64 only, according to release artifacts;
 - source builds: CMake 3.24+, a C++17 compiler, and pybind11 through the build backend.
 
+## Upgrading to 0.1.65
+
+| What you use | What to check |
+|---|---|
+| Saved pandas models | A model can reuse only the category labels it saved. Keep named columns in order. For missing vocabularies, use the original codes or refit. See [categorical features](../guides/categorical-text.md). |
+| Training snapshots | Preserve the training order and configuration, including class weights. See [snapshots and warm starts](../guides/training.md#snapshots-and-warm-starts). |
+| Weighted ranking or survival | Retraining can change scores. PairLogit excludes pairs with a zero-weight endpoint. Cox includes weights in risk sets and event terms. See [training](../guides/training.md). |
+| Existing scorers | Regenerate Python, C++ and ONNX exports and update JSON readers. C++ reports status 6 for forbidden missing values on used features. ONNX emits NaN for affected rows. See [deployment](../guides/deployment.md). |
+
 ## Explicit limitations
 
 - Multi-output and multilabel wrappers fit independent boosters rather than vector-leaf trees.
@@ -20,10 +29,10 @@
   explicit driver-memory fallback. Distributed evaluation sets are not supported.
 - Ordinary Arrow/Polars/cuDF/CuPy/DLPack inputs materialize into CTBoost-owned host
   arrays. The explicit quantized-CUDA pool API has a narrower device-resident contract.
-- Streaming Pools are numeric-only.
+- Streaming Pools store numeric values and category codes. Keep pandas category vocabularies and code order consistent across batches. See [streaming input](../guides/data-input.md#streaming-numeric-batches).
 - Generated Python/C++ and ONNX exports require prepared numeric features for models with
   fitted categorical, text, or embedding pipelines.
-- Fresh feature pipelines in 0.1.62 use format 5 for higher-precision Mean CTR
+- Fresh feature pipelines since 0.1.62 use format 5 for higher-precision Mean CTR
   accumulation. Older runtimes reject that format. Existing formats 1–4 retain
   their legacy accumulation when loaded; use a compatible runtime with new raw
   exports. See [deployment](../guides/deployment.md) for replay and refit behavior.

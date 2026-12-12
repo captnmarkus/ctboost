@@ -24,6 +24,39 @@ CTBoost is a gradient boosting library centered on Conditional Inference Trees. 
 - Ranking metadata in `Pool`: `group_id`, `group_weight`, `subgroup_id`, `pairs`, `pairs_weight`, and `baseline`
 - TCP-based distributed training, optional CUDA builds, and Python CV with an optional refit round selected from validation scores shared by all folds
 
+## Training and inference checks
+
+See [0.1.65 release notes](docs/release-0.1.65.md) and
+[model compatibility](docs/reference/compatibility.md) before changing these paths.
+
+- Compare binary validation loss at large margins against a direct calculation.
+  Check the chosen round with both native and callback training.
+- Test weighted ranking and survival against the cases in
+  `tests/test_numerical_invariants.py`. Include zero weights and tied times.
+- Compare a category predicted alone, in a batch and after reload. Keep
+  duplicate column names distinct by position. For distributed fits, compare
+  the two workers with a central fit on the same rows in rank order.
+- Snapshot replay rebuilds training statistics from earlier rows. A warm
+  start applies the fitted pipeline. Exercise both paths before changing
+  [snapshot handling](docs/guides/training.md#snapshots-and-warm-starts).
+- For exported predictors, check raw scores, class decisions near zero and
+  forbidden missing values against the [deployment guide](docs/guides/deployment.md).
+
+## Builds and releases
+
+Use the [development guide](docs/development.md) for commands. Confirm the
+loaded extension comes from the intended build with
+`python -c "import ctboost; print(ctboost.__version__, ctboost._core.__file__)"`.
+Run the focused tests first, then the full suite and the native CTest when
+changing C++. Build the docs with `python -m mkdocs build --strict`.
+
+For a release, compare the remote default branch, Git tags and PyPI before
+choosing the next version. Keep Python, CMake, R and JVM metadata, the
+Publish workflow, release notes and navigation in sync. A push of a
+`vX.Y.Z` tag starts publication. Verify both the GitHub release assets and
+the PyPI files against the validated build. Keep archived benchmark sources
+and historical release notes intact.
+
 ## Benchmark maintenance
 
 - Verify the current TabArena Space revision and filters when reporting Elo. The [benchmark guide](docs/benchmarks.md) distinguishes the official ratings from the author-run Lite roster and local development folds.
@@ -68,7 +101,7 @@ See [BACKLOG.md](BACKLOG.md) for the prioritized roadmap.
 
 - Keep the Python package surface, native build metadata, and release workflows aligned when Python-version support changes
 - Treat wheel coverage as part of the public install contract
-- Keep standard `pip install ctboost` CPU-friendly; do not make default installation depend on CUDA or a local compiler toolchain
+- Keep standard `pip install ctboost` CPU-friendly and independent of a CUDA installation or a local compiler toolchain on supported wheel platforms.
 - Preserve JSON booster compatibility when changing native persistence internals, or version the schema explicitly
 - Be explicit when documentation is describing warm-start-based resume semantics, strict config and schema validation, versus stronger exact-equivalence guarantees
 - When adding generic library features, prefer changes in data handling, preprocessing, metrics, orchestration, or export rather than in the core learner

@@ -19,8 +19,15 @@ the exported model. Artifacts with `expects_prepared_features=false` are rejecte
 the scorer reads fitted-pipeline fields. Use the Python JSON runtime when inference must
 reproduce CTBoost's fitted categorical, text, or embedding preprocessing.
 
-The scorers reject missing values (`NaN` or numeric `NA` in R) in any column
-used by a split with `nan_mode="Forbidden"`. Keep unused columns in place.
+To export a scalar model for either scorer, request prepared features.
+
+```bash
+ctboost export --model model.ctboost --format json_predictor --prepared-features --output predictor.json
+```
+
+In 0.1.65 the scorers reject missing values (`NaN` or numeric `NA` in R) in any
+`Forbidden` column used by a split, even if the row takes a different branch.
+Keep unused columns in place.
 Binary predictions select the positive label when the raw margin is zero.
 Multiclass predictions select the first class with the highest raw score.
 
@@ -46,7 +53,9 @@ R CMD build bindings/R/ctboost
 R CMD check --no-manual --no-build-vignettes ctboost_*.tar.gz
 ```
 
-Use `ctboost_load_predictor(path)` followed by `ctboost_predict(model, data, type=...)`.
+Use `model <- ctboost_load_predictor("predictor.json")` followed by
+`predict(model, newdata, type = "raw")`. For classification, choose
+`type = "probability"` or `type = "class"` for probabilities or labels.
 The package is source-distributed and has not yet been published to CRAN.
 
 ## Security and conformance

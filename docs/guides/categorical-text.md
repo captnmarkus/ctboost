@@ -9,6 +9,27 @@ the tree learner.
 
 ## Categorical features
 
+As of 0.1.65, `ctboost.train` and `Pool` retain the code order of inferred
+pandas categorical columns. A prediction for one row uses the same codes as
+a prediction for the whole frame. Keep the training column order when passing
+a named frame. For example, the following check uses a batch containing just
+one of the two cities seen during training.
+
+```python
+import ctboost
+import numpy as np
+import pandas as pd
+
+frame = pd.DataFrame({"city": ["Berlin", "Oslo"] * 64})
+pool = ctboost.Pool(frame, label=np.tile([0.0, 1.0], 64))
+model = ctboost.train(pool, {"objective": "RMSE"}, num_boost_round=6)
+np.testing.assert_array_equal(model.predict(frame.iloc[[1]]), model.predict(frame)[[1]])
+```
+
+For older low-level models without category metadata, supply the original
+codes or the original pandas categorical dtype, including unused categories.
+See [distributed training](distributed.md) for how workers share a vocabulary.
+
 When fitting the sklearn estimators directly to a pandas DataFrame with the
 default preprocessing options, CTBoost learns the category codes for object,
 string, and categorical columns from the training frame. Validation and
