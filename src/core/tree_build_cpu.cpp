@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <utility>
 
 #include "ctboost/profiler.hpp"
 
@@ -35,19 +36,20 @@ int Tree::BuildNodeCpu(const HistMatrix& hist,
   (void)precomputed_gpu_histogram;
   (void)precomputed_gpu_histogram_resident;
 
-  NodeHistogramSet node_stats;
+  NodeHistogramSet owned_node_stats;
   double histogram_ms = precomputed_histogram_ms;
-  if (precomputed_node_stats != nullptr) {
-    node_stats = *precomputed_node_stats;
-  } else {
+  if (precomputed_node_stats == nullptr) {
     const auto histogram_start = std::chrono::steady_clock::now();
     NodeHistogramSet local_node_stats = detail::ComputeNodeHistogramSet(
         hist, gradients, hessians, weights, row_indices, row_begin, row_end, false, nullptr);
-    node_stats = detail::AllReduceNodeHistogramSet(options.distributed, local_node_stats);
+    owned_node_stats = detail::AllReduceNodeHistogramSet(options.distributed, std::move(local_node_stats));
     histogram_ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - histogram_start)
             .count();
   }
+  // The parent owns both child histograms throughout recursive construction.
+  const NodeHistogramSet& node_stats =
+      precomputed_node_stats != nullptr ? *precomputed_node_stats : owned_node_stats;
   const std::size_t effective_row_count =
       options.distributed == nullptr ? row_count : static_cast<std::size_t>(node_stats.sample_count);
   if (profiler != nullptr && profiler->enabled()) {

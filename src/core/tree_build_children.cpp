@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace ctboost::detail {
 
@@ -105,7 +106,7 @@ CpuChildHistogramState BuildCpuChildHistogramState(
       false,
       nullptr);
   NodeHistogramSet direct_child_stats =
-      AllReduceNodeHistogramSet(options.distributed, local_direct_child_stats);
+      AllReduceNodeHistogramSet(options.distributed, std::move(local_direct_child_stats));
   const double direct_child_histogram_ms =
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - direct_child_start)

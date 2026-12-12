@@ -43,7 +43,7 @@ void WaitForDistributedPath(const std::filesystem::path& path, double timeout_se
 }  // namespace
 
 NodeHistogramSet AllReduceNodeHistogramSet(DistributedCoordinator* coordinator,
-                                           const NodeHistogramSet& local_stats) {
+                                           NodeHistogramSet local_stats) {
   if (coordinator == nullptr || coordinator->world_size <= 1) {
     return local_stats;
   }

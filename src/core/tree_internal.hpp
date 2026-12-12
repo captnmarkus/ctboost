@@ -132,7 +132,7 @@ GpuHistogramSnapshot SubtractGpuHistogramSnapshot(const GpuHistogramSnapshot& pa
                                                   const GpuHistogramSnapshot& child);
 
 NodeHistogramSet AllReduceNodeHistogramSet(DistributedCoordinator* coordinator,
-                                           const NodeHistogramSet& local_stats);
+                                           NodeHistogramSet local_stats);
 GpuHistogramSnapshot AllReduceGpuHistogramSnapshot(DistributedCoordinator* coordinator,
                                                    const GpuHistogramSnapshot& local_snapshot);
 CpuChildHistogramState BuildCpuChildHistogramState(
