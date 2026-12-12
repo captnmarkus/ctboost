@@ -864,6 +864,8 @@
       
         
       
+        
+      
     
     
     
@@ -908,6 +910,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-0.1.67/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.67
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1249,6 +1279,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#upgrading-from-0165-to-0167" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from 0.1.65 to 0.1.67
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-0165" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1335,6 +1376,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#upgrading-from-0165-to-0167" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading from 0.1.65 to 0.1.67
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-0165" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1395,6 +1447,14 @@
 <li>CUDA: Linux x86-64 and Windows AMD64 only, according to release artifacts;</li>
 <li>source builds: CMake 3.24+, a C++17 compiler, and pybind11 through the build backend.</li>
 </ul>
+<h2 id="upgrading-from-0165-to-0167">Upgrading from 0.1.65 to 0.1.67<a class="headerlink" href="#upgrading-from-0165-to-0167" title="Permanent link">&para;</a></h2>
+<p>The CPU improvements require the updated native extension. Upgrade the
+Python package and rebuild applications linked against CTBoost's C++ headers
+or static library. The saved model and exported predictor formats are
+unchanged. Training and staged prediction keep temporary state in memory
+only. Existing models can use <a href="../../guides/deployment/#staged-prediction">staged prediction</a>
+after loading. A callback that stops by elapsed time may now allow more
+rounds, so compare at a fixed round count when checking prediction parity.</p>
 <h2 id="upgrading-to-0165">Upgrading to 0.1.65<a class="headerlink" href="#upgrading-to-0165" title="Permanent link">&para;</a></h2>
 <table>
 <thead>

@@ -754,6 +754,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#staged-prediction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staged prediction
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#export-choices" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -970,6 +981,8 @@
       
         
       
+        
+      
     
     
     
@@ -1014,6 +1027,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-0.1.67/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.67
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1359,6 +1400,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#staged-prediction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Staged prediction
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#export-choices" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1493,6 +1545,34 @@ path. Both paths preserve the established categorical encoding semantics.</p>
 batch sizes. Include preprocessing when comparing libraries, and report the
 model size and prediction quality alongside latency. See the
 <a href="../../release-0.1.62/">0.1.62 release notes</a> for measured results and limitations.</p>
+<h2 id="staged-prediction">Staged prediction<a class="headerlink" href="#staged-prediction" title="Permanent link">&para;</a></h2>
+<p>Use <code>booster.predict(X)</code> for the final scores or
+<code>booster.predict(X, num_iteration=k)</code> for a single chosen round. To inspect
+several successive rounds, consume one iterator. This example computes
+validation RMSE for the first ten rounds of a regression model.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">islice</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">target</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">y_valid</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">scores</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">booster</span><span class="o">.</span><span class="n">staged_predict</span><span class="p">(</span><span class="n">X_valid</span><span class="p">),</span> <span class="mi">10</span><span class="p">),</span> <span class="n">start</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">rmse</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">((</span><span class="n">target</span> <span class="o">-</span> <span class="n">scores</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span><span class="p">))</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="n">rmse</span><span class="p">)</span>
+</code></pre></div>
+<p>In 0.1.67 the first request scores one round directly. On eligible CPU
+inputs, the second request initializes running scores through round two.
+Later requests add the new trees. Each result is an independent array,
+with any pool baseline applied once. Consume results as you go to avoid
+retaining one array per round. Each iterator has its own temporary storage.</p>
+<p>Features are binned when a split first uses them. A forbidden missing value
+can therefore raise an error partway through iteration. If a previously
+used column in a shared pool changes, CTBoost recalculates the accumulated
+scores. Keep the input fixed when comparing rounds.</p>
+<p>Reuse requires a nonempty, column-major dense pool and the cached CPU
+arithmetic described above. The dense feature data and running scores must
+each fit in 4 MiB. A separate limit applies to per-column bookkeeping.
+Bins and returned arrays use additional memory. Other inputs, including
+sparse pools and GPU models, still support staged prediction by scoring
+each requested prefix directly.</p>
 <h2 id="export-choices">Export choices<a class="headerlink" href="#export-choices" title="Permanent link">&para;</a></h2>
 <p>Install table-oriented CLI support with <code>python -m pip install "ctboost[cli]"</code>.
 ONNX export additionally requires <code>python -m pip install "ctboost[onnx]"</code>.</p>
@@ -1590,24 +1670,24 @@ different branch. Keep unused columns in the input to preserve feature order.</p
 </ul>
 <p>For example, with an ONNX Runtime session and a prepared float32 feature matrix,
 validate the input before calling <code>run</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">metadata</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get_modelmeta</span><span class="p">()</span><span class="o">.</span><span class="n">custom_metadata_map</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">manifest</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"ctboost.inference_manifest"</span><span class="p">])</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">forbidden</span> <span class="o">=</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"input"</span><span class="p">][</span><span class="s2">"missing_values"</span><span class="p">][</span><span class="s2">"forbidden_prepared_indices"</span><span class="p">]</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">features</span><span class="p">[:,</span> <span class="n">forbidden</span><span class="p">])</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"NaN in a forbidden feature"</span><span class="p">)</span>
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">outputs</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">{</span><span class="s2">"features"</span><span class="p">:</span> <span class="n">features</span><span class="p">})</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">metadata</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get_modelmeta</span><span class="p">()</span><span class="o">.</span><span class="n">custom_metadata_map</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">manifest</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"ctboost.inference_manifest"</span><span class="p">])</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">forbidden</span> <span class="o">=</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"input"</span><span class="p">][</span><span class="s2">"missing_values"</span><span class="p">][</span><span class="s2">"forbidden_prepared_indices"</span><span class="p">]</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">features</span><span class="p">[:,</span> <span class="n">forbidden</span><span class="p">])</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"NaN in a forbidden feature"</span><span class="p">)</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">outputs</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">{</span><span class="s2">"features"</span><span class="p">:</span> <span class="n">features</span><span class="p">})</span>
 </code></pre></div>
 <p>Regenerate standalone Python, C++, and ONNX exports to pick up these checks
 and the new manifest fields. Update the JSON predictor runtime for existing
 JSON models.</p>
 <h2 id="cli">CLI<a class="headerlink" href="#cli" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>ctboost<span class="w"> </span>train<span class="w"> </span>--input<span class="w"> </span>train.csv<span class="w"> </span>--target<span class="w"> </span>label<span class="w"> </span>--model<span class="w"> </span>model.ctboost
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>ctboost<span class="w"> </span>predict<span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--input<span class="w"> </span>test.csv<span class="w"> </span>--output<span class="w"> </span>predictions.csv
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>ctboost<span class="w"> </span>inspect<span class="w"> </span>--model<span class="w"> </span>model.ctboost
-<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>ctboost<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--format<span class="w"> </span>cpp<span class="w"> </span>--output<span class="w"> </span>generated_model.cpp
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>ctboost<span class="w"> </span>train<span class="w"> </span>--input<span class="w"> </span>train.csv<span class="w"> </span>--target<span class="w"> </span>label<span class="w"> </span>--model<span class="w"> </span>model.ctboost
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>ctboost<span class="w"> </span>predict<span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--input<span class="w"> </span>test.csv<span class="w"> </span>--output<span class="w"> </span>predictions.csv
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>ctboost<span class="w"> </span>inspect<span class="w"> </span>--model<span class="w"> </span>model.ctboost
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>ctboost<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--format<span class="w"> </span>cpp<span class="w"> </span>--output<span class="w"> </span>generated_model.cpp
 </code></pre></div>
 <p>Use <code>--force</code> to overwrite an existing output file. When training with
 <code>--model-format</code>, match the model filename suffix to the format. The CLI

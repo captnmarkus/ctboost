@@ -864,6 +864,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#cpu-performance-in-0167" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CPU performance in 0.1.67
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="CPU performance in 0.1.67">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-a-faster-fit-can-do-with-the-same-deadline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a faster fit can do with the same deadline
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#ctboost-0164-learning-options-on-tabarena-development-splits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1042,6 +1070,8 @@
       
         
       
+        
+      
     
     
     
@@ -1086,6 +1116,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-0.1.67/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.67
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1420,6 +1478,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#cpu-performance-in-0167" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CPU performance in 0.1.67
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="CPU performance in 0.1.67">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-a-faster-fit-can-do-with-the-same-deadline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a faster fit can do with the same deadline
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#ctboost-0164-learning-options-on-tabarena-development-splits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1601,6 +1687,29 @@ predates 0.1.63, and the upstream CTBoost integration pins 0.1.61.
 The older author-run Lite study below used a different task and competitor
 roster. <a href="https://huggingface.co/spaces/TabArena/leaderboard/blob/8ce4c3037c2b8f9385f6b35375776f610af2e9dd/data/entrants_models/imputation_yes/splits_all/tasks_all/datasets_all/website_leaderboard.csv">Versioned leaderboard table</a> and
 <a href="https://github.com/autogluon/tabarena/blob/cc507b84d1f32d2ca5b5704326bf4f086ee6519a/packages/tabarena/src/tabarena/models/ctboost/info.py">upstream version pin</a></p>
+<h2 id="cpu-performance-in-0167">CPU performance in 0.1.67<a class="headerlink" href="#cpu-performance-in-0167" title="Permanent link">&para;</a></h2>
+<p>The <a href="../release-0.1.67/#local-cpu-measurements">release measurements</a>
+separate training with Python callbacks, ordinary CPU training and
+prediction at successive boosting rounds. They compare builds on synthetic
+inputs with one CPU thread. If an application needs only the final prediction,
+use the final-only control when estimating serving cost.</p>
+<p>The <a href="https://github.com/captnmarkus/ctboost/tree/v0.1.67/benchmarks/results/performance_0165">training report and raw data</a>
+include fixed-round checks and a separate deadline experiment. The
+<a href="https://github.com/captnmarkus/ctboost/tree/v0.1.67/benchmarks/results/performance_0166">staged prediction and histogram report</a>
+includes the per-workload timings, tail-latency controls and scripts for
+reproducing the comparisons.</p>
+<h3 id="what-a-faster-fit-can-do-with-the-same-deadline">What a faster fit can do with the same deadline<a class="headerlink" href="#what-a-faster-fit-can-do-with-the-same-deadline" title="Permanent link">&para;</a></h3>
+<p>The <a href="https://github.com/captnmarkus/ctboost/tree/v0.1.67/benchmarks/results/performance_0167">development study</a>
+used 13 regression tasks and three seeds. Training-only pilots set each
+task's elapsed-time allowance before the comparison. With a 1,000-round
+cap, patience 50 and learning rate 0.05, median completed rounds increased
+from 107 to 260. Median development RMSE fell 0.64% across tasks. The two
+versions matched byte for byte in all 25 short and long comparisons where
+they selected the same round.</p>
+<p>Halving the learning rate under these deadlines worsened RMSE on 10 of
+13 tasks. The release keeps the existing training settings. The 312 fits
+used previously examined development rows and a busy Windows CPU. They
+cannot establish a general accuracy improvement or an official ranking.</p>
 <h2 id="ctboost-0164-learning-options-on-tabarena-development-splits">CTBoost 0.1.64 learning options on TabArena development splits<a class="headerlink" href="#ctboost-0164-learning-options-on-tabarena-development-splits" title="Permanent link">&para;</a></h2>
 <p>On the 13 regression tasks, CTBoost's expectile objective reduced asymmetric
 squared error on 12 tasks when underprediction cost four times as much as

@@ -588,6 +588,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Learning-rate schedules and callbacks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#cpu-training-with-callbacks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CPU training with callbacks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1031,6 +1048,8 @@
       
         
       
+        
+      
     
     
     
@@ -1075,6 +1094,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-0.1.67/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.67
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1478,6 +1525,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Learning-rate schedules and callbacks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#cpu-training-with-callbacks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CPU training with callbacks
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1759,6 +1823,24 @@ used by later rounds.</p>
 accept the same <code>callbacks=</code> and <code>learning_rate_schedule=</code> arguments. Parallel
 multi-output child fits require serializable schedules and do not allow
 callbacks; use <code>n_jobs=1</code> for callback-driven multi-output training.</p>
+<h3 id="cpu-training-with-callbacks">CPU training with callbacks<a class="headerlink" href="#cpu-training-with-callbacks" title="Permanent link">&para;</a></h3>
+<p>Callbacks, learning-rate schedules and multiple evaluation metrics can put
+Python in charge of each boosting round. In 0.1.67, eligible fits keep the
+training bins and running scores from the second round onward. Starting at
+round three, CTBoost can reuse them after checking the number of trees,
+input dimensions and feature bytes. Changing shared input values forces a
+rebuild. Validation still scores the ensemble through the current round.</p>
+<p>The schedule example above qualifies with a fresh, non-verbose local CPU
+fit on a dense, column-major training pool without a baseline. Reuse requires
+at least three requested rounds, standard gradient boosting and a built-in
+scalar <code>RMSE</code> or <code>Logloss</code> objective. The feature snapshot must fit in 4 MiB.
+For example, 5,000 rows × 32 float32 features take 640,000 bytes. Bins and
+scores need additional memory. Check the feature count after preprocessing.</p>
+<p>Larger or sparse pools, warm starts, external memory, distributed or GPU
+training, DART, random forests, custom objectives and fast-math builds
+continue with the existing per-round computation. No option is needed to
+enable reuse. If a single native metric and built-in early stopping suffice,
+omit callbacks to keep the training loop in native code.</p>
 <h2 id="model-selection">Model selection<a class="headerlink" href="#model-selection" title="Permanent link">&para;</a></h2>
 <p>To choose one boosting-round count for a refit, enable
 <code>select_num_boost_round</code> in <code>ctboost.cv</code>. Each fold fits on its training rows
