@@ -1,0 +1,50 @@
+[
+  {
+    "n": 512,
+    "width": 12,
+    "rounds": 1000,
+    "seconds": 3.3900670999973954,
+    "last_loss": 0.6230905615724344,
+    "scopes": {
+      "booster.py:_predict_raw": {
+        "calls": 1000,
+        "inclusive_ms": 338.258
+      },
+      "booster.py:_set_training_metadata": {
+        "calls": 1002,
+        "inclusive_ms": 315.343
+      },
+      "_eval_runtime.py:_evaluate_metric_from_inputs": {
+        "calls": 1000,
+        "inclusive_ms": 28.641
+      }
+    },
+    "train_quantization_ms": 428.049,
+    "native_fit_ms": 2144.242,
+    "native_iteration_ms": 218.382
+  },
+  {
+    "n": 5000,
+    "width": 32,
+    "rounds": 200,
+    "seconds": 5.957833400003437,
+    "last_loss": 0.45094376523029395,
+    "scopes": {
+      "_eval_runtime.py:_evaluate_metric_from_inputs": {
+        "calls": 200,
+        "inclusive_ms": 9.5
+      },
+      "booster.py:_predict_raw": {
+        "calls": 200,
+        "inclusive_ms": 691.701
+      },
+      "booster.py:_set_training_metadata": {
+        "calls": 202,
+        "inclusive_ms": 39.541
+      }
+    },
+    "train_quantization_ms": 1959.53,
+    "native_fit_ms": 5094.85,
+    "native_iteration_ms": 892.242
+  }
+]

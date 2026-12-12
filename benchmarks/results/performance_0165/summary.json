@@ -1,0 +1,1035 @@
+{
+  "wheel": {
+    "paired_median_sec": {
+      "50": {
+        "native": 0.013262500000564614,
+        "callback": 0.0522773499997129
+      },
+      "200": {
+        "native": 0.040723300000536256,
+        "callback": 0.30482504999963567
+      },
+      "1000": {
+        "native": 0.14848764999987907,
+        "callback": 2.8074335000001156
+      }
+    },
+    "aa_block_ratios": [
+      1.6187810840339865,
+      0.946889214313404,
+      2.133774119283463,
+      0.9423194073801353,
+      1.0477873515655902
+    ],
+    "trace_100_round_medians_ms": [
+      0.75255,
+      1.08365,
+      1.64015,
+      2.2389,
+      2.33365,
+      1.98085,
+      3.1695,
+      2.3943,
+      3.3604000000000003,
+      4.2286
+    ],
+    "trace_ms_rounds_2_to_21": 0.6002000000000001,
+    "trace_ms_last_20": 4.49615
+  },
+  "regression": {
+    "replay": {
+      "CTBoost": {
+        "same_hash": 13,
+        "same_round": 13,
+        "max_relative_rmse_difference": 0.0
+      },
+      "CatBoost": {
+        "same_hash": 13,
+        "same_round": 13,
+        "max_relative_rmse_difference": 0.0
+      }
+    },
+    "arms": {
+      "CTBoost_A": {
+        "mean_rmse": {
+          "Another-Dataset-on-used-Fiat-500": 756.7605355307734,
+          "Food_Delivery_Time": 7.672487408952138,
+          "QSAR-TID-11": 0.8703132379898537,
+          "QSAR_fish_toxicity": 0.77366951533559,
+          "airfoil_self_noise": 3.9226056844664323,
+          "concrete_compressive_strength": 5.74795277989483,
+          "diamonds": 636.4576193648984,
+          "healthcare_insurance_expenses": 5429.188373802855,
+          "houses": 0.23517769700091426,
+          "miami_housing": 107935.94333432225,
+          "physiochemical_protein": 4.700229688704106,
+          "superconductivity": 11.986545183510277,
+          "wine_quality": 0.6708359156250979
+        },
+        "median_selected_round": 196,
+        "reached_cap": 30,
+        "retained": 6808,
+        "root_only": 1519
+      },
+      "CTBoost_B": {
+        "mean_rmse": {
+          "Another-Dataset-on-used-Fiat-500": 756.7605355307734,
+          "Food_Delivery_Time": 7.6711848204054345,
+          "QSAR-TID-11": 0.8315171499595782,
+          "QSAR_fish_toxicity": 0.7701873395994984,
+          "airfoil_self_noise": 3.9160861415554384,
+          "concrete_compressive_strength": 5.701805100299518,
+          "diamonds": 636.4576193648984,
+          "healthcare_insurance_expenses": 5403.685569527677,
+          "houses": 0.23394949442430446,
+          "miami_housing": 106720.00540820895,
+          "physiochemical_protein": 4.672677046571629,
+          "superconductivity": 11.67276538267702,
+          "wine_quality": 0.6708329847918868
+        },
+        "median_selected_round": 221,
+        "reached_cap": 0,
+        "retained": 11119,
+        "root_only": 4081
+      },
+      "CTBoost_C": {
+        "mean_rmse": {
+          "Another-Dataset-on-used-Fiat-500": 756.7605355307734,
+          "Food_Delivery_Time": 7.672450818987457,
+          "QSAR-TID-11": 0.8703132379898537,
+          "QSAR_fish_toxicity": 0.77366951533559,
+          "airfoil_self_noise": 3.8966041235075655,
+          "concrete_compressive_strength": 5.74795277989483,
+          "diamonds": 636.4576193648984,
+          "healthcare_insurance_expenses": 5365.3115030865965,
+          "houses": 0.23517769700091426,
+          "miami_housing": 107935.94333432225,
+          "physiochemical_protein": 4.700229688704106,
+          "superconductivity": 11.986545183510277,
+          "wine_quality": 0.6708359156250979
+        },
+        "median_selected_round": 197,
+        "reached_cap": 34,
+        "retained": 7059,
+        "root_only": 1738
+      },
+      "CTBoost_D": {
+        "mean_rmse": {
+          "Another-Dataset-on-used-Fiat-500": 756.7605355307734,
+          "Food_Delivery_Time": 7.668927783538189,
+          "QSAR-TID-11": 0.8294425355710461,
+          "QSAR_fish_toxicity": 0.7589514709371312,
+          "airfoil_self_noise": 3.882944893254749,
+          "concrete_compressive_strength": 5.701805100299518,
+          "diamonds": 636.4576193648984,
+          "healthcare_insurance_expenses": 5278.20541969587,
+          "houses": 0.23339490492024675,
+          "miami_housing": 105422.20074196983,
+          "physiochemical_protein": 4.658093468548947,
+          "superconductivity": 11.641730244940108,
+          "wine_quality": 0.6684177158307579
+        },
+        "median_selected_round": 392,
+        "reached_cap": 3,
+        "retained": 17051,
+        "root_only": 9271
+      },
+      "CatBoost_A": {
+        "mean_rmse": {
+          "Another-Dataset-on-used-Fiat-500": 758.2113445200109,
+          "Food_Delivery_Time": 7.697410449948946,
+          "QSAR-TID-11": 0.8670782583051634,
+          "QSAR_fish_toxicity": 0.6757646787059304,
+          "airfoil_self_noise": 2.2180717794942337,
+          "concrete_compressive_strength": 4.5531482731567,
+          "diamonds": 629.4976755550042,
+          "healthcare_insurance_expenses": 4830.53387773121,
+          "houses": 0.22918873820384736,
+          "miami_housing": 93870.28947503919,
+          "physiochemical_protein": 4.337043996443888,
+          "superconductivity": 11.454337877635005,
+          "wine_quality": 0.647729961225953
+        },
+        "median_selected_round": 194,
+        "reached_cap": 26,
+        "retained": 6145,
+        "root_only": 0
+      },
+      "CatBoost_D": {
+        "mean_rmse": {
+          "Another-Dataset-on-used-Fiat-500": 758.2113445200109,
+          "Food_Delivery_Time": 7.704535388582145,
+          "QSAR-TID-11": 0.831143542607407,
+          "QSAR_fish_toxicity": 0.6757646787059304,
+          "airfoil_self_noise": 2.067566327152839,
+          "concrete_compressive_strength": 4.472598625032002,
+          "diamonds": 623.9691312023267,
+          "healthcare_insurance_expenses": 4830.53387773121,
+          "houses": 0.22409716029406693,
+          "miami_housing": 90632.9355165247,
+          "physiochemical_protein": 4.252652437298945,
+          "superconductivity": 11.164866614674082,
+          "wine_quality": 0.6440232909119525
+        },
+        "median_selected_round": 318,
+        "reached_cap": 1,
+        "retained": 15222,
+        "root_only": 0
+      },
+      "CatBoost_D_auto": {
+        "mean_rmse": {
+          "Another-Dataset-on-used-Fiat-500": 757.9710521780642,
+          "Food_Delivery_Time": 7.680946496699353,
+          "QSAR-TID-11": 0.8284641588385571,
+          "QSAR_fish_toxicity": 0.6712737598128375,
+          "airfoil_self_noise": 2.1148264719924024,
+          "concrete_compressive_strength": 4.487162116798547,
+          "diamonds": 613.2915339099877,
+          "healthcare_insurance_expenses": 4780.3560287678165,
+          "houses": 0.22104945387441183,
+          "miami_housing": 89681.99945571812,
+          "physiochemical_protein": 4.204568548858057,
+          "superconductivity": 11.051571826483624,
+          "wine_quality": 0.6389852112887772
+        },
+        "median_selected_round": 791,
+        "reached_cap": 17,
+        "retained": 26303,
+        "root_only": 3
+      }
+    },
+    "comparisons": {
+      "CTBoost_A to CTBoost_B": {
+        "median_reduction_pct": 0.4697351154407281,
+        "median_95": [
+          0.01697739569026524,
+          0.8028541876114126
+        ],
+        "wins": 11,
+        "ties": 2,
+        "losses": 0,
+        "median_fit_ratio": 1.1459486935712182,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.0,
+          "Food_Delivery_Time": 0.01697739569026524,
+          "QSAR-TID-11": 4.457715491020475,
+          "QSAR_fish_toxicity": 0.4500856847876711,
+          "airfoil_self_noise": 0.1662043915556244,
+          "concrete_compressive_strength": 0.8028541876114126,
+          "diamonds": 0.0,
+          "healthcare_insurance_expenses": 0.4697351154407281,
+          "houses": 0.5222444952358796,
+          "miami_housing": 1.126536618433993,
+          "physiochemical_protein": 0.5861977809019314,
+          "superconductivity": 2.6177668046078684,
+          "wine_quality": 0.00043689270995406204
+        }
+      },
+      "CTBoost_A to CTBoost_C": {
+        "median_reduction_pct": 0.0,
+        "median_95": [
+          0.0,
+          0.0
+        ],
+        "wins": 3,
+        "ties": 10,
+        "losses": 0,
+        "median_fit_ratio": 1.1972438267317331,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.0,
+          "Food_Delivery_Time": 0.0004768983346670197,
+          "QSAR-TID-11": 0.0,
+          "QSAR_fish_toxicity": 0.0,
+          "airfoil_self_noise": 0.6628645102369934,
+          "concrete_compressive_strength": 0.0,
+          "diamonds": 0.0,
+          "healthcare_insurance_expenses": 1.1765454855919066,
+          "houses": 0.0,
+          "miami_housing": 0.0,
+          "physiochemical_protein": 0.0,
+          "superconductivity": 0.0,
+          "wine_quality": 0.0
+        }
+      },
+      "CTBoost_A to CTBoost_D": {
+        "median_reduction_pct": 0.8964715119438416,
+        "median_95": [
+          0.3604756003689369,
+          2.328920760498021
+        ],
+        "wins": 11,
+        "ties": 2,
+        "losses": 0,
+        "median_fit_ratio": 2.4406348773545923,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.0,
+          "Food_Delivery_Time": 0.04639467260377783,
+          "QSAR-TID-11": 4.69609108936524,
+          "QSAR_fish_toxicity": 1.9023684023629417,
+          "airfoil_self_noise": 1.011082795518814,
+          "concrete_compressive_strength": 0.8028541876114126,
+          "diamonds": 0.0,
+          "healthcare_insurance_expenses": 2.780948895336066,
+          "houses": 0.7580617139305468,
+          "miami_housing": 2.328920760498021,
+          "physiochemical_protein": 0.8964715119438416,
+          "superconductivity": 2.876683258529955,
+          "wine_quality": 0.3604756003689369
+        }
+      },
+      "CatBoost_A to CatBoost_D": {
+        "median_reduction_pct": 1.7690978481764486,
+        "median_95": [
+          0.0,
+          2.527175870428322
+        ],
+        "wins": 9,
+        "ties": 3,
+        "losses": 1,
+        "median_fit_ratio": 2.336177037117292,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.0,
+          "Food_Delivery_Time": -0.09256279991209926,
+          "QSAR-TID-11": 4.144345144577411,
+          "QSAR_fish_toxicity": 0.0,
+          "airfoil_self_noise": 6.785418476209692,
+          "concrete_compressive_strength": 1.7690978481764486,
+          "diamonds": 0.8782469844393348,
+          "healthcare_insurance_expenses": 0.0,
+          "houses": 2.221565487764865,
+          "miami_housing": 3.448752503714525,
+          "physiochemical_protein": 1.9458312900247021,
+          "superconductivity": 2.527175870428322,
+          "wine_quality": 0.5722554977980243
+        }
+      },
+      "CatBoost_A to CatBoost_D_auto": {
+        "median_reduction_pct": 2.5744561535875676,
+        "median_95": [
+          1.0387640421013034,
+          3.55134566960974
+        ],
+        "wins": 13,
+        "ties": 0,
+        "losses": 0,
+        "median_fit_ratio": 3.8189824619280985,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.031692000348382265,
+          "Food_Delivery_Time": 0.21388950682371677,
+          "QSAR-TID-11": 4.453358055832634,
+          "QSAR_fish_toxicity": 0.6645684562402443,
+          "airfoil_self_noise": 4.654732477835921,
+          "concrete_compressive_strength": 1.4492424230323708,
+          "diamonds": 2.5744561535875676,
+          "healthcare_insurance_expenses": 1.0387640421013034,
+          "houses": 3.55134566960974,
+          "miami_housing": 4.461784492988874,
+          "physiochemical_protein": 3.0545101155176835,
+          "superconductivity": 3.5162752788862273,
+          "wine_quality": 1.3500610533168422
+        }
+      },
+      "CTBoost_B to CTBoost_D": {
+        "median_reduction_pct": 0.2658764801609981,
+        "median_95": [
+          0.029422272049051124,
+          0.8462849667429939
+        ],
+        "wins": 10,
+        "ties": 3,
+        "losses": 0,
+        "median_fit_ratio": 1.8310096416268598,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.0,
+          "Food_Delivery_Time": 0.029422272049051124,
+          "QSAR-TID-11": 0.2494974864478694,
+          "QSAR_fish_toxicity": 1.4588487871288414,
+          "airfoil_self_noise": 0.8462849667429939,
+          "concrete_compressive_strength": 0.0,
+          "diamonds": 0.0,
+          "healthcare_insurance_expenses": 2.3221216004760126,
+          "houses": 0.23705522656606304,
+          "miami_housing": 1.2160837710558092,
+          "physiochemical_protein": 0.3121032735053264,
+          "superconductivity": 0.2658764801609981,
+          "wine_quality": 0.3600402806487213
+        }
+      },
+      "CTBoost_C to CTBoost_D": {
+        "median_reduction_pct": 0.8028541876114126,
+        "median_95": [
+          0.3505419031513246,
+          1.9023684023629417
+        ],
+        "wins": 11,
+        "ties": 2,
+        "losses": 0,
+        "median_fit_ratio": 2.103257667448223,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.0,
+          "Food_Delivery_Time": 0.04591799325124324,
+          "QSAR-TID-11": 4.69609108936524,
+          "QSAR_fish_toxicity": 1.9023684023629417,
+          "airfoil_self_noise": 0.3505419031513246,
+          "concrete_compressive_strength": 0.8028541876114126,
+          "diamonds": 0.0,
+          "healthcare_insurance_expenses": 1.6235046807741904,
+          "houses": 0.7580617139305468,
+          "miami_housing": 2.328920760498021,
+          "physiochemical_protein": 0.8964715119438416,
+          "superconductivity": 2.876683258529955,
+          "wine_quality": 0.3604756003689369
+        }
+      },
+      "CatBoost_A to CTBoost_A": {
+        "median_reduction_pct": -4.646338457628563,
+        "median_95": [
+          -14.488007395879965,
+          -1.1056345527817646
+        ],
+        "wins": 2,
+        "ties": 0,
+        "losses": 11,
+        "median_fit_ratio": 0.13865455266700483,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.19134625190235788,
+          "Food_Delivery_Time": 0.3237847475961675,
+          "QSAR-TID-11": -0.3730897013856094,
+          "QSAR_fish_toxicity": -14.488007395879965,
+          "airfoil_self_noise": -76.84755384069976,
+          "concrete_compressive_strength": -26.241282625961393,
+          "diamonds": -1.1056345527817646,
+          "healthcare_insurance_expenses": -12.393133165496373,
+          "houses": -2.6131121642373856,
+          "miami_housing": -14.98413815270403,
+          "physiochemical_protein": -8.374037537041556,
+          "superconductivity": -4.646338457628563,
+          "wine_quality": -3.5672202587961888
+        }
+      },
+      "CatBoost_D to CTBoost_D": {
+        "median_reduction_pct": -4.271109066715395,
+        "median_95": [
+          -12.310023718685791,
+          -2.001459293107599
+        ],
+        "wins": 3,
+        "ties": 0,
+        "losses": 10,
+        "median_fit_ratio": 0.14901124649874298,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.19134625190235788,
+          "Food_Delivery_Time": 0.4621642091063083,
+          "QSAR-TID-11": 0.20465863586265343,
+          "QSAR_fish_toxicity": -12.310023718685791,
+          "airfoil_self_noise": -87.80267613478662,
+          "concrete_compressive_strength": -27.483049079967948,
+          "diamonds": -2.001459293107599,
+          "healthcare_insurance_expenses": -9.267537570296902,
+          "houses": -4.148979225787186,
+          "miami_housing": -16.31776036068995,
+          "physiochemical_protein": -9.53383887415724,
+          "superconductivity": -4.271109066715395,
+          "wine_quality": -3.787817189695475
+        }
+      },
+      "CatBoost_D_auto to CTBoost_D": {
+        "median_reduction_pct": -5.58492718685879,
+        "median_95": [
+          -13.061394079926458,
+          -3.7773365804052883
+        ],
+        "wins": 2,
+        "ties": 0,
+        "losses": 11,
+        "median_fit_ratio": 0.06321396196006024,
+        "reduction_pct": {
+          "Another-Dataset-on-used-Fiat-500": 0.1597048652204225,
+          "Food_Delivery_Time": 0.15647437677542841,
+          "QSAR-TID-11": -0.11809523949239953,
+          "QSAR_fish_toxicity": -13.061394079926458,
+          "airfoil_self_noise": -83.60583928177246,
+          "concrete_compressive_strength": -27.0692912777482,
+          "diamonds": -3.7773365804052883,
+          "healthcare_insurance_expenses": -10.414483522399465,
+          "houses": -5.58492718685879,
+          "miami_housing": -17.5511266271708,
+          "physiochemical_protein": -10.786479383575887,
+          "superconductivity": -5.340040563662152,
+          "wine_quality": -4.606132352048964
+        }
+      }
+    }
+  },
+  "pilot": {
+    "cases": [
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 50,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 50,
+        "baseline_median_s": 0.05628660000002128,
+        "candidate_median_s": 0.027285699999993085,
+        "paired_speedup": 2.0652449184718824,
+        "paired_saving_pct": 51.57959276133115,
+        "speedup_95": [
+          1.718119281093313,
+          2.377974740080136
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 200,
+        "baseline_median_s": 0.3055319999984931,
+        "candidate_median_s": 0.12813145000109216,
+        "paired_speedup": 2.2551965343659175,
+        "paired_saving_pct": 55.657966622356255,
+        "speedup_95": [
+          1.8216220026286585,
+          2.704976628471402
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "multi",
+        "retained": 200,
+        "baseline_median_s": 0.3366591999983939,
+        "candidate_median_s": 0.13673460000063642,
+        "paired_speedup": 2.1675126839992505,
+        "paired_saving_pct": 53.86416848297688,
+        "speedup_95": [
+          1.7593448945203394,
+          2.6440774986127153
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "schedule",
+        "retained": 200,
+        "baseline_median_s": 0.3506159499993373,
+        "candidate_median_s": 0.1351919500011718,
+        "paired_speedup": 2.5653940792669805,
+        "paired_saving_pct": 61.019634056155084,
+        "speedup_95": [
+          2.1706311899038493,
+          2.9467016550162195
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "deadline",
+        "retained": 200,
+        "baseline_median_s": 0.3499274999994668,
+        "candidate_median_s": 0.12262194999857456,
+        "paired_speedup": 2.8805343867812314,
+        "paired_saving_pct": 65.28421932440736,
+        "speedup_95": [
+          2.3788797962529595,
+          3.4814312173506945
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 1000,
+        "threads": 1,
+        "patience": 0,
+        "arm": "native",
+        "retained": 1000,
+        "baseline_median_s": 0.14158674999816867,
+        "candidate_median_s": 0.1618756999996549,
+        "paired_speedup": 0.9489023613282294,
+        "paired_saving_pct": -5.3849205939635825,
+        "speedup_95": [
+          0.8295784693949675,
+          1.0853894170987652
+        ],
+        "faster_pairs": 3
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 1000,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 1000,
+        "baseline_median_s": 3.1510309999976016,
+        "candidate_median_s": 1.0403391500003636,
+        "paired_speedup": 2.8426601169308214,
+        "paired_saving_pct": 64.82168254853889,
+        "speedup_95": [
+          2.360061191899325,
+          3.254165649466954
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "Logloss",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 200,
+        "baseline_median_s": 0.21951520000038727,
+        "candidate_median_s": 0.07560005000050296,
+        "paired_speedup": 2.98664420516777,
+        "paired_saving_pct": 66.5176053354562,
+        "speedup_95": [
+          2.473026777381457,
+          3.430187557310335
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "Logloss",
+        "kind": "dense",
+        "rounds": 1000,
+        "threads": 1,
+        "patience": 25,
+        "arm": "callback",
+        "retained": 134,
+        "baseline_median_s": 0.18518885000048613,
+        "candidate_median_s": 0.06889065000177652,
+        "paired_speedup": 2.47946330292424,
+        "paired_saving_pct": 59.66869125182793,
+        "speedup_95": [
+          1.788764854537878,
+          3.441015261748566
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 5000,
+        "width": 32,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "native",
+        "retained": 200,
+        "baseline_median_s": 0.8783887499994307,
+        "candidate_median_s": 0.8965029000009963,
+        "paired_speedup": 0.9625427231100985,
+        "paired_saving_pct": -3.89149239722808,
+        "speedup_95": [
+          0.8276562756533538,
+          1.0977161695672972
+        ],
+        "faster_pairs": 3
+      },
+      {
+        "n": 5000,
+        "width": 32,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 200,
+        "baseline_median_s": 6.789007500001389,
+        "candidate_median_s": 1.8422321999987616,
+        "paired_speedup": 3.546276578480657,
+        "paired_saving_pct": 71.80140979222682,
+        "speedup_95": [
+          3.315859362069852,
+          3.89406933779031
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 1000,
+        "width": 64,
+        "objective": "RMSE",
+        "kind": "sparse",
+        "rounds": 50,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 50,
+        "baseline_median_s": 0.27454410000063945,
+        "candidate_median_s": 0.2865653499993641,
+        "paired_speedup": 0.9647481852213312,
+        "paired_saving_pct": -3.653991302464221,
+        "speedup_95": [
+          0.8669829298785185,
+          1.0752095867670586
+        ],
+        "faster_pairs": 3
+      }
+    ],
+    "process_peak_mib": {
+      "baseline": [
+        86.3828125,
+        86.42578125,
+        87.6015625,
+        87.0078125,
+        87.02734375,
+        85.71875
+      ],
+      "candidate": [
+        88.58203125,
+        87.35546875,
+        88.90625,
+        87.6796875,
+        86.89453125,
+        87.90234375
+      ]
+    },
+    "budget_medians": {},
+    "target_speedup": 2.60734297858129,
+    "target_95": [
+      2.3363892466579106,
+      2.893478271199687
+    ]
+  },
+  "comparison": {
+    "cases": [
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 50,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 50,
+        "baseline_median_s": 0.04748549999931129,
+        "candidate_median_s": 0.025451900000916794,
+        "paired_speedup": 1.9054203974484594,
+        "paired_saving_pct": 47.51814343233147,
+        "speedup_95": [
+          1.5134068418721842,
+          2.542185706686064
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 200,
+        "baseline_median_s": 0.2790495999997802,
+        "candidate_median_s": 0.13053150000087044,
+        "paired_speedup": 2.050309256559792,
+        "paired_saving_pct": 51.2268699562964,
+        "speedup_95": [
+          1.587502598114854,
+          2.600842429325277
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "multi",
+        "retained": 200,
+        "baseline_median_s": 0.28776139999899897,
+        "candidate_median_s": 0.12178654999843275,
+        "paired_speedup": 2.474508790818043,
+        "paired_saving_pct": 59.58793908065236,
+        "speedup_95": [
+          2.050128044249043,
+          2.9351736821618637
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "schedule",
+        "retained": 200,
+        "baseline_median_s": 0.2970204000012018,
+        "candidate_median_s": 0.12211635000130627,
+        "paired_speedup": 2.287664454891636,
+        "paired_saving_pct": 56.287295636310056,
+        "speedup_95": [
+          1.8705520325551799,
+          2.7868143655983464
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "deadline",
+        "retained": 200,
+        "baseline_median_s": 0.3014545000005455,
+        "candidate_median_s": 0.14808669999911217,
+        "paired_speedup": 2.044850850944505,
+        "paired_saving_pct": 51.09667780718061,
+        "speedup_95": [
+          1.690078413779121,
+          2.5599795443866276
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 1000,
+        "threads": 1,
+        "patience": 0,
+        "arm": "native",
+        "retained": 1000,
+        "baseline_median_s": 0.121294399999897,
+        "candidate_median_s": 0.12364390000038838,
+        "paired_speedup": 0.8921196030127366,
+        "paired_saving_pct": -12.092593484432502,
+        "speedup_95": [
+          0.7036521798492131,
+          1.0791519825040377
+        ],
+        "faster_pairs": 3
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 1000,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 1000,
+        "baseline_median_s": 2.901665299999877,
+        "candidate_median_s": 0.9461872499996389,
+        "paired_speedup": 2.9088093045347017,
+        "paired_saving_pct": 65.62167212401839,
+        "speedup_95": [
+          2.647381047673427,
+          3.148210038714972
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "Logloss",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 200,
+        "baseline_median_s": 0.18765699999858043,
+        "candidate_median_s": 0.0762509999985923,
+        "paired_speedup": 2.6076332571454146,
+        "paired_saving_pct": 61.65104900162596,
+        "speedup_95": [
+          2.2038526504422107,
+          3.0573149008412184
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 512,
+        "width": 12,
+        "objective": "Logloss",
+        "kind": "dense",
+        "rounds": 1000,
+        "threads": 1,
+        "patience": 25,
+        "arm": "callback",
+        "retained": 134,
+        "baseline_median_s": 0.15206119999857037,
+        "candidate_median_s": 0.06025905000024068,
+        "paired_speedup": 2.4060651246700666,
+        "paired_saving_pct": 58.438365206880015,
+        "speedup_95": [
+          2.028925831904518,
+          2.7755213173268634
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 5000,
+        "width": 32,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "native",
+        "retained": 200,
+        "baseline_median_s": 0.8286858499996015,
+        "candidate_median_s": 0.8261545999976079,
+        "paired_speedup": 0.9522784484900755,
+        "paired_saving_pct": -5.011302270422213,
+        "speedup_95": [
+          0.8832705222212489,
+          1.0194498134884988
+        ],
+        "faster_pairs": 2
+      },
+      {
+        "n": 5000,
+        "width": 32,
+        "objective": "RMSE",
+        "kind": "dense",
+        "rounds": 200,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 200,
+        "baseline_median_s": 6.0279704999993555,
+        "candidate_median_s": 1.7552135500009172,
+        "paired_speedup": 3.45222905725365,
+        "paired_saving_pct": 71.0332083006239,
+        "speedup_95": [
+          3.3353634633552236,
+          3.5769692081708677
+        ],
+        "faster_pairs": 6
+      },
+      {
+        "n": 1000,
+        "width": 64,
+        "objective": "RMSE",
+        "kind": "sparse",
+        "rounds": 50,
+        "threads": 1,
+        "patience": 0,
+        "arm": "callback",
+        "retained": 50,
+        "baseline_median_s": 0.2694974500009266,
+        "candidate_median_s": 0.25284819999978936,
+        "paired_speedup": 1.036967965905211,
+        "paired_saving_pct": 3.5650055855814267,
+        "speedup_95": [
+          0.9552522509375204,
+          1.1267328832788612
+        ],
+        "faster_pairs": 3
+      }
+    ],
+    "process_peak_mib": {
+      "baseline": [
+        85.73828125,
+        88.86328125,
+        86.52734375,
+        86.42578125,
+        86.23828125,
+        86.75
+      ],
+      "candidate": [
+        87.609375,
+        86.9765625,
+        88.56640625,
+        87.27734375,
+        88.0234375,
+        88.3046875
+      ]
+    },
+    "budget_medians": {
+      "baseline": {
+        "executed": 164.5,
+        "seconds": 0.24783465000109572,
+        "last_eval": 1.126109871837916
+      },
+      "candidate": {
+        "executed": 370.5,
+        "seconds": 0.24921550000181014,
+        "last_eval": 0.8631946547850989
+      }
+    },
+    "target_speedup": 2.420237510065485,
+    "target_95": [
+      2.1880829362502285,
+      2.636755734017124
+    ]
+  },
+  "native_controls": {
+    "512": {
+      "baseline_s": 0.11616586250033833,
+      "candidate_s": 0.11844303750012841,
+      "paired_speedup": 0.9881360254723915,
+      "speedup_95": [
+        0.9346591036061754,
+        1.045401542506826
+      ],
+      "CPU_speedup_with_checks": 0.9931001129941855,
+      "faster_blocks": 4
+    },
+    "5000": {
+      "baseline_s": 0.733012650001001,
+      "candidate_s": 0.7284273499999472,
+      "paired_speedup": 0.9935678113262133,
+      "speedup_95": [
+        0.961094022231872,
+        1.0319275299607562
+      ],
+      "CPU_speedup_with_checks": 1.0076922800124377,
+      "faster_blocks": 4
+    }
+  }
+}
