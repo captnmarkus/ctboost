@@ -75,6 +75,7 @@ def _resume_signature_values_match(left: Any, right: Any) -> bool:
 
 def _resume_snapshot_config_signature(*, pool: Pool, **kwargs: Any) -> Dict[str, Any]:
     return {
+        **kwargs["class_weighting"],
         "objective_name": str(kwargs["objective"]),
         "learning_rate": float(kwargs["learning_rate"]),
         "max_depth": int(kwargs["max_depth"]),
@@ -212,6 +213,12 @@ def _validate_resume_snapshot_contract(
     requested_iterations: int,
 ) -> None:
     snapshot_signature = _resume_snapshot_state_signature(init_state, init_model)
+    # Older snapshots did not record class weighting. Continue to accept
+    # those files without guessing which weighting policy produced them.
+    metadata = getattr(init_model, "_training_metadata", None) or {}
+    if "class_weighting" in metadata:
+        for key in ("auto_class_weights", "class_weights", "scale_pos_weight"):
+            snapshot_signature[key] = metadata["class_weighting"][key]
     for key, expected_value in snapshot_signature.items():
         # A scheduled run stores the rate used by its most recently completed
         # iteration on the native booster.  The caller's base learning_rate is
@@ -222,6 +229,9 @@ def _validate_resume_snapshot_contract(
         if key == "data_schema" and not expected_value:
             continue
         actual_value = _normalize_resume_signature_value(requested_signature[key])
+        if key == "data_schema" and "pandas_categories" not in expected_value:
+            # Older models saved only the categorical feature positions.
+            actual_value.pop("pandas_categories", None)
         if not _resume_signature_values_match(actual_value, expected_value):
             raise ValueError(
                 "resume_from_snapshot requires the saved training configuration and data schema; "
@@ -278,6 +288,37 @@ def _initial_evals_result_from_model(init_model: Any) -> Optional[Dict[str, Dict
     if metadata is not None and "evals_result" in metadata:
         return _copy_evals_result(metadata["evals_result"])
     return None
+
+def _initial_metric_history(
+    seeded: Optional[Dict[str, Dict[str, List[float]]]],
+    state: Optional[Mapping[str, Any]],
+    eval_name: str,
+    metric_name: str,
+    rounds: int,
+) -> List[float]:
+    """Align the requested validation metric with absolute boosting rounds."""
+    if not rounds or state is None:
+        return []
+    metric = metric_name.lower()
+    history = []
+    if seeded is not None:
+        metrics = {name.lower(): values for name, values in seeded.get(eval_name, {}).items()}
+        if metric in metrics:
+            history = metrics[metric]
+        elif metric == str(state["objective_name"]).lower():
+            # Native fits with the default validation name call this "loss".
+            history = metrics.get("loss", [])
+    elif eval_name == "validation" and metric == str(state["eval_metric_name"]).lower():
+        history = state["eval_loss_history"]
+    return [float("nan")] * (rounds - len(history)) + list(history[:rounds])
+
+def _best_observed_iteration(history: List[float], maximize: bool) -> int:
+    select = max if maximize else min
+    return select(
+        (i for i, score in enumerate(history) if not np.isnan(score)),
+        key=history.__getitem__,
+        default=-1,
+    )
 
 def _initial_learning_rate_history_from_model(init_model: Any) -> Optional[List[float]]:
     if isinstance(init_model, Booster):

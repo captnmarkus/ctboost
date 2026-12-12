@@ -172,6 +172,9 @@ def _validate_ndcg_weights(pool: Pool, *, context: str) -> None:
 def _validate_objective_labels(objective_name: str, pool: Pool, *, context: str) -> None:
     normalized = objective_name.lower()
     labels = np.asarray(pool.label, dtype=np.float32)
+    if _is_binary_classification_objective(normalized):
+        if labels.ndim != 1 or not np.all((labels >= 0.0) & (labels <= 1.0)):
+            raise ValueError(f"binary labels must be in [0, 1] in {context}")
     if normalized in {"gamma", "gammaloss", "reg:gamma"}:
         if labels.ndim != 1 or not np.all(np.isfinite(labels) & (labels > 0.0)):
             raise ValueError(f"Gamma objective requires finite positive labels in {context}")
@@ -212,7 +215,7 @@ def _baseline_matrix_for_prediction(pool: Pool, prediction_dimension: int) -> Op
     return baseline
 
 def _pool_schema_metadata(pool: Pool) -> Dict[str, Any]:
-    return {
+    schema = {
         "num_features": int(pool.num_cols),
         "cat_features": [int(feature_index) for feature_index in pool.cat_features],
         "feature_names": None if pool.feature_names is None else [str(name) for name in pool.feature_names],
@@ -220,4 +223,7 @@ def _pool_schema_metadata(pool: Pool) -> Dict[str, Any]:
         "feature_metadata": getattr(pool, "feature_metadata", None),
         "categorical_schema": getattr(pool, "categorical_schema", None),
     }
+    if pool._pandas_categories:
+        schema["pandas_categories"] = pool._pandas_categories
+    return schema
 

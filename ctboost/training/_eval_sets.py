@@ -148,7 +148,7 @@ def _slice_pool(pool: Pool, indices: Iterable[int]) -> Pool:
         if source_data is None:
             source_data = pool.data
         sliced_data = source_data[index_array]
-    return Pool(
+    sliced = Pool(
         data=sliced_data,
         label=pool.label[index_array],
         cat_features=pool.cat_features,
@@ -165,6 +165,9 @@ def _slice_pool(pool: Pool, indices: Iterable[int]) -> Pool:
         categorical_schema=pool.categorical_schema,
         _releasable_feature_storage=True,
     )
+    sliced._pandas_categories = pool._pandas_categories
+    sliced._identifier_values = pool._identifier_values
+    return sliced
 
 def _stack_histories(histories: List[np.ndarray]) -> np.ndarray:
     if not histories:

@@ -33,6 +33,13 @@ Snapshot resume is a validated warm-start convenience, not a blanket
 bit-for-bit equivalence promise for every training path. Use `init_model` when
 you intentionally change a later-stage configuration.
 
+New snapshots also record `class_weights`, `auto_class_weights` and
+`scale_pos_weight`. Resuming checks those settings when the snapshot has
+them. Older snapshots remain readable but cannot verify earlier weighting
+choices. For raw categorical data, resume with the original rows, labels
+and order so that training can replay the prefix statistics used for
+explicit CTR features.
+
 With a nonzero `Pool.baseline`, resumed and uninterrupted training can add
 floating-point updates in a different order. Small rounding differences can
 change later split decisions, so those runs need not produce identical models.
@@ -47,8 +54,20 @@ Already-trimmed DART resumes and Plain boosting keep their existing behavior.
 For the selected model's monitored score, use
 `booster.eval_loss_history[booster.best_iteration]`. The sklearn `best_score_`
 dictionary continues to report each metric's historical minimum or maximum.
+When validation starts partway through training, earlier rounds have no
+observations for that metric. Their history entries are `NaN` in Python
+and `null` in JSON. Best-round selection ignores these gaps.
+
+When specifying `model_format`, use `.ctb`, `.ctboost` or `.json` for JSON
+and `.pkl` or `.pickle` for pickle. A conflicting recognized suffix raises
+an error before the file is opened for writing.
 
 ## CPU prediction
+
+The Python JSON predictor and newly generated standalone Python predictors
+round prepared inputs to float32 before binning. Existing JSON predictors
+use this behavior with the updated runtime. Regenerate standalone Python
+files to pick up the change.
 
 Starting in 0.1.61, CTBoost caches a compact traversal representation on the first
 CPU prediction that uses trees. Matching scalar multiclass trees share a
@@ -130,6 +149,47 @@ Classification exports preserve the fitted class-label order. Standalone
 Python and JSON predictors expose raw prediction; classification helpers also
 provide probabilities/classes where supported. A deterministic model
 fingerprint in the manifest binds the model state used for deployment.
+
+Binary class predictions use the sign of the raw margin and select the positive
+label at zero. Multiclass predictions select the first class with the highest
+raw score. A displayed probability of `0.5` can hide a tiny negative margin.
+
+For a Python JSON predictor with a fitted embedding pipeline, pass one vector
+per embedding cell. For example, with one embedding feature, `[[1, 2]]` is a
+single row and `[[[1, 2]], [[3, 4]]]` is a batch. A DataFrame or a 2D object
+array with vectors in its cells also represents a batch.
+
+## Missing values at inference
+
+The manifest lists zero-based prepared columns that reject `NaN` under
+`input.missing_values.forbidden_prepared_indices`. This includes every
+`Forbidden` feature used by any split, even when a particular row takes a
+different branch. Keep unused columns in the input to preserve feature order.
+
+- Native, Python, R, and JVM predictors raise an error for forbidden values.
+- Generated C++ batch functions return status `6` and leave the output untouched.
+- ONNX produces `NaN` in all outputs of an invalid row. Valid rows in the
+  same batch still score normally. To reject the entire batch before scoring,
+  check the manifest in the calling application.
+
+For example, with an ONNX Runtime session and a prepared float32 feature matrix,
+validate the input before calling `run`.
+
+```python
+import json
+import numpy as np
+
+metadata = session.get_modelmeta().custom_metadata_map
+manifest = json.loads(metadata["ctboost.inference_manifest"])
+forbidden = manifest["input"]["missing_values"]["forbidden_prepared_indices"]
+if np.isnan(features[:, forbidden]).any():
+    raise ValueError("NaN in a forbidden feature")
+outputs = session.run(None, {"features": features})
+```
+
+Regenerate standalone Python, C++, and ONNX exports to pick up these checks
+and the new manifest fields. Update the JSON predictor runtime for existing
+JSON models.
 
 ## CLI
 

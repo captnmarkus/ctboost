@@ -20,6 +20,9 @@ void LogLoss::compute_gradients(const std::vector<float>& preds,
   out_g.resize(preds.size());
   out_h.resize(preds.size());
   for (std::size_t i = 0; i < preds.size(); ++i) {
+    if (!(labels[i] >= 0.0F && labels[i] <= 1.0F)) {
+      throw std::invalid_argument("binary labels must be in [0, 1]");
+    }
     const float probability = detail::Sigmoid(preds[i]);
     out_g[i] = probability - labels[i];
     out_h[i] = probability * (1.0F - probability);

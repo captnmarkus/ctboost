@@ -16,6 +16,9 @@ struct RankingMetadataView {
   const std::vector<std::int64_t>* subgroup_ids{nullptr};
   const std::vector<float>* group_weights{nullptr};
   const std::vector<RankingPair>* pairs{nullptr};
+  // Cross-row objectives need the weights of other members of the pair or
+  // risk set. The tree builder still applies each row's own weight.
+  const std::vector<float>* row_weights{nullptr};
 };
 
 }  // namespace ctboost

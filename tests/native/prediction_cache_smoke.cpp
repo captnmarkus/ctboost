@@ -9,6 +9,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -242,8 +243,10 @@ int main(int argc, char** argv) {
     std::printf("Usage: prediction_cache_smoke [--arithmetic-only]\n");
     return 2;
   }
+  // Formatting or destroying a Python exception still needs a live interpreter.
+  std::optional<pybind11::scoped_interpreter> interpreter;
   try {
-    pybind11::scoped_interpreter interpreter{};
+    interpreter.emplace();
     CheckPredictionArithmetic();
     if (!arithmetic_only) {
       CheckGpuLeaves(false);

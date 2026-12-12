@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Union
 import numpy as np
 
 from ..core import Pool
+from ._distributed_pool import _align_distributed_pools
 from ._train_config import _normalize_training_config
 from ._eval_sets import _load_sklearn_splitters, _normalize_eval_names, _slice_pool, _stack_histories
 from ._early_stopping import _finalize_early_stopping
@@ -341,22 +342,35 @@ def train(
     filesystem_compat_required = distributed_config is not None and distributed_config["backend"] != "tcp" and (
         native_params["task_type"].upper() == "GPU" or bool(eval_pools) or metric_runtime["use_python_eval_surface"] or pool.group_id is not None
     )
-    if filesystem_compat_required:
-        return _distributed_train_filesystem_compat(
-            pool,
-            config,
-            distributed=distributed_config,
-            iterations=iterations,
-            eval_pools=eval_pools,
-            eval_names=resolved_eval_names,
-            feature_pipeline=feature_pipeline,
-            early_stopping_rounds=early_stopping_rounds,
-            early_stopping_metric=early_stopping_metric,
-            early_stopping_name=early_stopping_name,
-            callbacks=metric_runtime["callback_list"],
-            init_model=resolved_init_model,
-        )
     with _distributed_collective_context(distributed_config):
+        class_counts = None
+        if distributed_config is not None:
+            infer_classes = (
+                "num_classes" not in native_config and init_state is None
+                and native_params["objective"].lower() in {"multiclass", "softmax", "softmaxloss"}
+            )
+            pool, eval_pools, class_counts = _align_distributed_pools(
+                pool, eval_pools, distributed_config,
+                count_classes=infer_classes or native_config.get("auto_class_weights") is not None
+                or native_config.get("class_weights") is not None,
+            )
+            if infer_classes:
+                native_params["num_classes"] = len(class_counts)
+        if filesystem_compat_required:
+            return _distributed_train_filesystem_compat(
+                pool,
+                config,
+                distributed=distributed_config,
+                iterations=iterations,
+                eval_pools=eval_pools,
+                eval_names=resolved_eval_names,
+                feature_pipeline=feature_pipeline,
+                early_stopping_rounds=early_stopping_rounds,
+                early_stopping_metric=early_stopping_metric,
+                early_stopping_name=early_stopping_name,
+                callbacks=metric_runtime["callback_list"],
+                init_model=resolved_init_model,
+            )
         distributed_quantization_schema = None
         if distributed_config is not None and init_state is None:
             distributed_quantization_schema = _resolve_distributed_quantization_schema(
@@ -377,17 +391,20 @@ def train(
                 raise ValueError("init_model num_classes must match the current training configuration")
             if native_params.get("multi_strategy", "one_output_per_tree") != init_state.get("multi_strategy", "one_output_per_tree"):
                 raise ValueError("init_model multi_strategy must match the current training configuration")
-        weighted_pool, weighted_eval_pools = _apply_objective_weights_to_pools(
+        weighted_pool, weighted_eval_pools, class_weighting = _apply_objective_weights_to_pools(
             pool,
             eval_pools,
             native_config,
             native_params["objective"],
+            class_counts=class_counts,
         )
         if resolved_resume_snapshot_path is not None:
             _validate_resume_snapshot_contract(
                 init_state=init_state,
                 init_model=resolved_init_model,
-                requested_signature=_resume_snapshot_config_signature(pool=weighted_pool, **native_params),
+                requested_signature=_resume_snapshot_config_signature(
+                    pool=weighted_pool, class_weighting=class_weighting, **native_params
+                ),
                 learning_rate_schedule=resolved_learning_rate_schedule,
                 requested_iterations=requested_iterations,
             )
@@ -406,6 +423,7 @@ def train(
                 distributed_quantization_schema=distributed_quantization_schema,
                 weighted_pool=weighted_pool,
                 weighted_eval_pools=weighted_eval_pools,
+                class_weighting=class_weighting,
                 feature_pipeline=feature_pipeline,
                 resolved_init_model=resolved_init_model,
                 resolved_snapshot_path=resolved_snapshot_path,
@@ -417,6 +435,7 @@ def train(
                     else None
                 ),
                 reported_eval_metric=metric_runtime["primary_eval_metric"],
+                maximize_metric=metric_runtime["primary_metric_direction"],
             )
         trained_booster = _train_with_python_surface(
             native_params=native_params,
@@ -425,6 +444,7 @@ def train(
             distributed_quantization_schema=distributed_quantization_schema,
             weighted_pool=weighted_pool,
             weighted_eval_pools=weighted_eval_pools,
+            class_weighting=class_weighting,
             resolved_eval_names=resolved_eval_names,
             metric_runtime=metric_runtime,
             feature_pipeline=feature_pipeline,

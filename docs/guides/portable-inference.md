@@ -19,6 +19,11 @@ the exported model. Artifacts with `expects_prepared_features=false` are rejecte
 the scorer reads fitted-pipeline fields. Use the Python JSON runtime when inference must
 reproduce CTBoost's fitted categorical, text, or embedding preprocessing.
 
+The scorers reject missing values (`NaN` or numeric `NA` in R) in any column
+used by a split with `nan_mode="Forbidden"`. Keep unused columns in place.
+Binary predictions select the positive label when the raw margin is zero.
+Multiclass predictions select the first class with the highest raw score.
+
 ## JVM
 
 Build and test the Java 17 module:

@@ -20,8 +20,10 @@ from .booster import Booster
 from .callbacks import TrainingCallbackEnv
 from .objectives import ObjectiveSpec, _custom_objective_callback
 from .resume import (
+    _best_observed_iteration,
     _initial_evals_result_from_model,
     _initial_learning_rate_history_from_model,
+    _initial_metric_history,
     _resolve_learning_rate_for_iteration,
 )
 from .schema import _pool_schema_metadata
@@ -35,6 +37,7 @@ def _train_with_python_surface(
     distributed_quantization_schema: Optional[Dict[str, Any]],
     weighted_pool: Pool,
     weighted_eval_pools: List[Pool],
+    class_weighting: Dict[str, Any],
     resolved_eval_names: List[str],
     metric_runtime: Dict[str, Any],
     feature_pipeline: Any,
@@ -54,7 +57,10 @@ def _train_with_python_surface(
     wrapped_booster = Booster(
         booster,
         feature_pipeline=feature_pipeline,
-        training_metadata=getattr(init_booster, "_training_metadata", None),
+        training_metadata={
+            **(getattr(init_booster, "_training_metadata", None) or {}),
+            "class_weighting": class_weighting,
+        },
     )
     custom_objective_callable = None
     if custom_objective is not None:
@@ -80,26 +86,13 @@ def _train_with_python_surface(
     evals_result: Dict[str, Dict[str, List[float]]] = {
         "learn": {"loss": [float(value) for value in booster.loss_history()]}
     }
+    begin_iteration = int(booster.num_iterations_trained())
     for eval_name in resolved_eval_names:
         evals_result[eval_name] = {}
         for metric_name in metric_runtime["eval_metric_names"]:
-            if (
-                seeded_evals_result is not None
-                and eval_name in seeded_evals_result
-                and metric_name in seeded_evals_result[eval_name]
-            ):
-                history = seeded_evals_result[eval_name][metric_name]
-            elif (
-                len(weighted_eval_pools) == 1
-                and eval_name == "validation"
-                and metric_name.lower() == metric_runtime["primary_eval_metric"].lower()
-                and booster.eval_loss_history()
-            ):
-                history = booster.eval_loss_history()
-            else:
-                history = []
-            evals_result[eval_name][metric_name] = [float(value) for value in history]
-    begin_iteration = int(booster.num_iterations_trained())
+            evals_result[eval_name][metric_name] = _initial_metric_history(
+                seeded_evals_result, init_state, eval_name, metric_name, begin_iteration
+            )
     end_iteration = begin_iteration + iterations
     learning_rate_history = (
         [float(value) for value in seeded_learning_rate_history]
@@ -116,17 +109,8 @@ def _train_with_python_surface(
         )
     if metric_runtime["primary_eval_name"] is not None:
         monitor_history = evals_result[metric_runtime["primary_eval_name"]][metric_runtime["primary_eval_metric"]]
-        best_iteration = -1
-        best_score = float("-inf") if metric_runtime["primary_metric_direction"] else float("inf")
-        for history_index, history_value in enumerate(monitor_history):
-            improved = (
-                best_iteration < 0
-                or (metric_runtime["primary_metric_direction"] and history_value > best_score)
-                or ((not metric_runtime["primary_metric_direction"]) and history_value < best_score)
-            )
-            if improved:
-                best_iteration = history_index
-                best_score = float(history_value)
+        best_iteration = _best_observed_iteration(monitor_history, metric_runtime["primary_metric_direction"])
+        best_score = monitor_history[best_iteration] if best_iteration >= 0 else None
     else:
         monitor_history = []
         best_iteration = begin_iteration - 1 if begin_iteration > 0 else -1
@@ -141,6 +125,7 @@ def _train_with_python_surface(
         and begin_iteration > 0
         and wrapped_booster.best_iteration == begin_iteration - 1
         and len(monitor_history) >= begin_iteration
+        and not np.isnan(monitor_history[begin_iteration - 1])
     ):
         # A previously rebased, retained checkpoint can have better historical
         # scores from unavailable ensembles. Do not select those again.

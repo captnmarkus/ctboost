@@ -6,6 +6,7 @@ from pathlib import Path
 import pickle
 import subprocess
 import sys
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -437,6 +438,28 @@ def test_trusted_estimator_pickle_is_deserialized_exactly_once(tmp_path: Path, m
 
     assert model_type == "CTBoostRegressor"
     assert len(calls) == 1
+    np.testing.assert_array_equal(loaded.predict(features), model.predict(features))
+
+
+@pytest.mark.parametrize("use_callback", [False, True])
+def test_trusted_booster_pickle_preserves_late_validation_in_one_read(tmp_path, use_callback):
+    features = np.arange(24, dtype=np.float32).reshape(12, 2)
+    target = features[:, 0]
+    params = {"objective": "RMSE", "alpha": 1.0, "max_depth": 1}
+    initial = ctboost.train(features, params, label=target, num_boost_round=2)
+    model = ctboost.train(
+        features, params, label=target, num_boost_round=1, init_model=initial,
+        eval_set=(features, target), callbacks=[lambda env: False] if use_callback else None,
+    )
+    path = tmp_path / "late-validation.pkl"
+    model.save_model(path)
+
+    with patch.object(pickle, "load", wraps=pickle.load) as read:
+        loaded, model_type = _load_any_model(path, allow_unsafe_pickle=True)
+        read.assert_called_once()
+    assert model_type == "Booster"
+    assert np.isnan(loaded.eval_loss_history[:2]).all()
+    np.testing.assert_array_equal(loaded.eval_loss_history, model.eval_loss_history)
     np.testing.assert_array_equal(loaded.predict(features), model.predict(features))
 
 

@@ -122,26 +122,32 @@ class Booster:
         )
 
     def _prediction_pool(self, data: Any) -> Pool:
-        if isinstance(data, Pool):
-            if (
-                self._feature_pipeline is not None
-                and not _feature_pipelines_equivalent(
-                    self._feature_pipeline,
-                    getattr(data, "_feature_pipeline", None),
+        if self._feature_pipeline is None:
+            schema = (self._training_metadata or {}).get("data_schema", {})
+            # Estimators saved before 0.1.65 only recorded a named vocabulary.
+            if _is_pandas_dataframe(data) and not schema.get("pandas_categories"):
+                data = align_pandas_categories(
+                    data, schema.get("categorical_schema"), schema.get("cat_features")
                 )
+            pool = _prediction_pool(data)
+            expected_names = schema.get("feature_names")
+            if (
+                expected_names is not None
+                and pool.feature_names is not None
+                and pool.feature_names != expected_names
+            ):
+                raise ValueError("prediction feature names and order must match the training data")
+            return pool._align_pandas_categories(schema.get("pandas_categories"))
+        if isinstance(data, Pool):
+            if not _feature_pipelines_equivalent(
+                self._feature_pipeline, getattr(data, "_feature_pipeline", None)
             ):
                 raise ValueError(
                     "Pool input must contain features transformed by this booster's fitted "
                     "feature pipeline; pass the original raw array or DataFrame instead"
                 )
-            if self._feature_pipeline is not None:
-                data._feature_pipeline = self._feature_pipeline
+            data._feature_pipeline = self._feature_pipeline
             return data
-        if self._feature_pipeline is None:
-            if _is_pandas_dataframe(data):
-                schema = self.data_schema
-                data = align_pandas_categories(data, schema.get("categorical_schema"), schema.get("cat_features"))
-            return _prediction_pool(data)
         transformed, cat_features, feature_names = self._feature_pipeline.transform_array(data)
         pool = Pool(
             data=transformed,
@@ -641,7 +647,12 @@ class Booster:
     def data_schema(self) -> Dict[str, Any]:
         if self._training_metadata is None or "data_schema" not in self._training_metadata:
             return {}
-        return dict(self._training_metadata["data_schema"])
+        schema = dict(self._training_metadata["data_schema"])
+        if "pandas_categories" in schema:
+            schema["pandas_categories"] = {
+                key: list(labels) for key, labels in schema["pandas_categories"].items()
+            }
+        return schema
 
     @property
     def learning_rate(self) -> float:

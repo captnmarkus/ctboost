@@ -5,12 +5,31 @@ from __future__ import annotations
 import json
 import pickle
 import struct
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 import numpy as np
 
 from ..distributed import distributed_tcp_request, pickle_payload
 from ..core import Pool
+from ._distributed_storage_io import _load_manifest, _wait_for_manifests
+
+
+def _gather_metadata(distributed: Dict[str, Any], phase: str, value: Any) -> List[Any]:
+    """Exchange small JSON-compatible summaries before fitting local shards."""
+    if distributed["backend"] == "tcp":
+        return _distributed_allgather_value(
+            distributed, f"{distributed['run_id']}/{phase}", value
+        )
+    root = Path(distributed["root"]) / distributed["run_id"] / phase
+    directory = root / f"rank_{distributed['rank']:05d}"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "manifest.json"
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value), encoding="utf-8")
+    temporary.replace(path)
+    paths = _wait_for_manifests(root, distributed["world_size"], distributed["timeout"])
+    return [_load_manifest(p) for p in paths]
 
 def _unpack_gathered_payloads(payload: bytes) -> List[bytes]:
     view = memoryview(payload)
@@ -92,6 +111,8 @@ def _serialize_distributed_pool_shard(pool: Pool) -> Dict[str, Any]:
         "num_cols": int(pool.num_cols),
         "cat_features": list(pool.cat_features),
         "feature_names": None if pool.feature_names is None else list(pool.feature_names),
+        "pandas_categories": pool._pandas_categories,
+        "categorical_schema": pool.categorical_schema,
         "label": np.asarray(pool.label, dtype=np.float32),
         "weight": np.ones(pool.num_rows, dtype=np.float32)
         if pool.weight is None
@@ -228,7 +249,11 @@ def _merge_distributed_payloads(shards: List[Dict[str, Any]]) -> Pool:
             raise ValueError("distributed shards must agree on cat_features")
         if shard["feature_names"] != feature_names:
             raise ValueError("distributed shards must agree on feature_names")
-    if storage_kinds == {"dense"}:
-        return _merge_dense_distributed_payloads(shards)
-    return _merge_sparse_distributed_payloads(shards)
+        if shard.get("pandas_categories") != shards[0].get("pandas_categories"):
+            raise ValueError("distributed shards must agree on pandas categories")
+    merge = _merge_dense_distributed_payloads if storage_kinds == {"dense"} else _merge_sparse_distributed_payloads
+    merged = merge(shards)
+    merged._pandas_categories = shards[0].get("pandas_categories")
+    merged.categorical_schema = shards[0].get("categorical_schema")
+    return merged
 

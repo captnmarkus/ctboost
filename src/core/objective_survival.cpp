@@ -2,7 +2,115 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+
+namespace ctboost::detail {
+
+// Weighted Breslow partial likelihood. Each successive risk set includes
+// all earlier rows in descending time order, including ties at its event time.
+double CoxLossAndDerivatives(const std::vector<float>& preds,
+                             const std::vector<float>& labels,
+                             const std::vector<float>* weights,
+                             std::vector<float>* gradients,
+                             std::vector<float>* hessians) {
+  ValidatePredictionLabelSizes(preds, labels);
+  if (weights != nullptr && weights->size() != labels.size()) {
+    throw std::invalid_argument("Cox row weights must match the number of labels");
+  }
+  const auto survival = ParseSignedSurvivalLabels(labels, "cox");
+  const auto weight = [weights](std::size_t row) -> double {
+    return weights == nullptr ? 1.0 : (*weights)[row];
+  };
+  std::vector<std::size_t> order;
+  order.reserve(labels.size());
+  for (std::size_t row = 0; row < labels.size(); ++row) {
+    if (!std::isfinite(weight(row)) || weight(row) < 0.0) {
+      throw std::invalid_argument("Cox weights must be finite and non-negative");
+    }
+    if (weight(row) > 0.0) {
+      order.push_back(row);
+    }
+  }
+  std::sort(order.begin(), order.end(), [&](std::size_t lhs, std::size_t rhs) {
+    return survival[lhs].time > survival[rhs].time;
+  });
+
+  struct RiskSet {
+    std::size_t begin;
+    std::size_t end;
+    double offset;
+    double risk;
+    double events;
+  };
+  std::vector<RiskSet> sets;
+  double offset = -std::numeric_limits<double>::infinity();
+  double risk = 0.0;
+  double total_events = 0.0;
+  double loss = 0.0;
+  for (std::size_t begin = 0; begin < order.size();) {
+    const double time = survival[order[begin]].time;
+    std::size_t end = begin;
+    double events = 0.0;
+    while (end < order.size() && survival[order[end]].time == time) {
+      const auto row = order[end++];
+      const double margin = preds[row];
+      // A single global shift can underflow the entire first risk set.
+      if (margin > offset) {
+        risk *= std::exp(offset - margin);
+        offset = margin;
+      }
+      risk += weight(row) * std::exp(margin - offset);
+      if (survival[row].event) {
+        events += weight(row);
+      }
+    }
+    total_events += events;
+    if (gradients != nullptr) {
+      sets.push_back({begin, end, offset, risk, events});
+    } else if (events > 0.0) {
+      loss += events * std::log(risk);
+      for (std::size_t i = begin; i < end; ++i) {
+        const auto row = order[i];
+        if (survival[row].event) {
+          loss += weight(row) * (offset - preds[row]);
+        }
+      }
+    }
+    begin = end;
+  }
+  if (!(total_events > 0.0)) {
+    throw std::invalid_argument("Cox requires at least one observed event with positive weight");
+  }
+  if (gradients == nullptr) {
+    return loss / total_events;
+  }
+
+  gradients->assign(labels.size(), 0.0F);
+  hessians->assign(labels.size(), 0.0F);
+  double first = 0.0;
+  double second = 0.0;
+  // Reverse cumulative sums of event mass divided by risk and risk squared,
+  // expressed in each set's local scale. The rescaling factor is at most 1.
+  for (auto it = sets.rbegin(); it != sets.rend(); ++it) {
+    const double rescale = std::exp(it->offset - offset);
+    offset = it->offset;
+    first = first * rescale + it->events / it->risk;
+    second = second * rescale * rescale + it->events / (it->risk * it->risk);
+    for (std::size_t i = it->begin; i < it->end; ++i) {
+      const auto row = order[i];
+      const double relative = std::exp(static_cast<double>(preds[row]) - offset);
+      // The tree builder supplies the outer factor of weight(row).
+      const double expected = relative * first;
+      const double curvature = expected - weight(row) * relative * relative * second;
+      (*gradients)[row] = static_cast<float>(expected - (survival[row].event ? 1.0 : 0.0));
+      (*hessians)[row] = static_cast<float>(std::max(curvature, 1e-12));
+    }
+  }
+  return 0.0;
+}
+
+}  // namespace ctboost::detail
 
 namespace ctboost {
 
@@ -11,85 +119,12 @@ void CoxLoss::compute_gradients(const std::vector<float>& preds,
                                 std::vector<float>& out_g,
                                 std::vector<float>& out_h,
                                 int num_classes,
-                                const RankingMetadataView*) const {
+                                const RankingMetadataView* ranking) const {
   if (num_classes != 1) {
     throw std::invalid_argument("cox loss expects num_classes equal to one");
   }
-  detail::ValidatePredictionLabelSizes(preds, labels);
-  const std::vector<detail::SurvivalLabel> survival =
-      detail::ParseSignedSurvivalLabels(labels, "cox loss");
-
-  std::vector<std::size_t> order(preds.size());
-  for (std::size_t index = 0; index < order.size(); ++index) {
-    order[index] = index;
-  }
-  std::sort(order.begin(), order.end(), [&](std::size_t lhs, std::size_t rhs) {
-    if (survival[lhs].time == survival[rhs].time) {
-      return survival[lhs].event && !survival[rhs].event;
-    }
-    return survival[lhs].time > survival[rhs].time;
-  });
-
-  std::vector<double> exp_preds(preds.size(), 0.0);
-  for (std::size_t index = 0; index < preds.size(); ++index) {
-    exp_preds[index] = std::exp(static_cast<double>(preds[index]));
-  }
-
-  std::vector<double> suffix_event_scale(preds.size(), 0.0);
-  std::vector<double> suffix_event_square_scale(preds.size(), 0.0);
-  std::vector<std::size_t> group_begin_for_position(preds.size(), 0);
-  std::size_t position = 0;
-  double risk_sum = 0.0;
-  while (position < order.size()) {
-    const double group_time = survival[order[position]].time;
-    const std::size_t group_begin = position;
-    std::size_t group_end = position;
-    std::size_t event_count = 0;
-    while (group_end < order.size() && survival[order[group_end]].time == group_time) {
-      risk_sum += exp_preds[order[group_end]];
-      if (survival[order[group_end]].event) {
-        ++event_count;
-      }
-      ++group_end;
-    }
-    if (event_count > 0) {
-      const double scale = static_cast<double>(event_count) / std::max(risk_sum, 1e-12);
-      const double square_scale =
-          static_cast<double>(event_count) / std::max(risk_sum * risk_sum, 1e-12);
-      suffix_event_scale[group_begin] = scale;
-      suffix_event_square_scale[group_begin] = square_scale;
-    }
-    for (std::size_t group_position = group_begin; group_position < group_end; ++group_position) {
-      group_begin_for_position[group_position] = group_begin;
-    }
-    position = group_end;
-  }
-
-  for (std::ptrdiff_t offset = static_cast<std::ptrdiff_t>(order.size()) - 2; offset >= 0; --offset) {
-    suffix_event_scale[static_cast<std::size_t>(offset)] +=
-        suffix_event_scale[static_cast<std::size_t>(offset + 1)];
-    suffix_event_square_scale[static_cast<std::size_t>(offset)] +=
-        suffix_event_square_scale[static_cast<std::size_t>(offset + 1)];
-  }
-
-  for (std::size_t sorted_position = 0; sorted_position < order.size(); ++sorted_position) {
-    const std::size_t group_begin = group_begin_for_position[sorted_position];
-    suffix_event_scale[sorted_position] = suffix_event_scale[group_begin];
-    suffix_event_square_scale[sorted_position] = suffix_event_square_scale[group_begin];
-  }
-
-  out_g.assign(preds.size(), 0.0F);
-  out_h.assign(preds.size(), 0.0F);
-  for (std::size_t sorted_position = 0; sorted_position < order.size(); ++sorted_position) {
-    const std::size_t row = order[sorted_position];
-    const double exp_pred = exp_preds[row];
-    const double scale = suffix_event_scale[sorted_position];
-    const double square_scale = suffix_event_square_scale[sorted_position];
-    const double gradient = exp_pred * scale - (survival[row].event ? 1.0 : 0.0);
-    const double hessian = std::max(exp_pred * scale - exp_pred * exp_pred * square_scale, 1e-12);
-    out_g[row] = static_cast<float>(gradient);
-    out_h[row] = static_cast<float>(hessian);
-  }
+  detail::CoxLossAndDerivatives(
+      preds, labels, ranking == nullptr ? nullptr : ranking->row_weights, &out_g, &out_h);
 }
 
 void SurvivalExponentialLoss::compute_gradients(const std::vector<float>& preds,

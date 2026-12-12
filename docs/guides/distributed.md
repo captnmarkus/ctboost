@@ -4,6 +4,19 @@ CTBoost's native distributed coordinator uses authenticated per-run TCP roots. D
 and Ray adapters distribute data shards into that training path. Tokens are ephemeral
 and removed from persisted model state.
 
+Workers resolve automatic class balancing from global label counts. The
+classifier encodes labels against the classes present across all ranks, even
+when a shard contains only one class. For implicit pandas categories, workers
+retain a shared category order or combine different local vocabularies before
+quantization. Validation and inference reuse the fitted mapping. Explicit
+feature pipelines are fitted in rank order, with rows in their original order
+on each worker. Keep this order when resuming a snapshot.
+
+Each ranking query must reside on exactly one worker. String IDs are matched
+using their original values across ranks. Integer IDs must already be globally
+consistent. Use the same ID convention on all ranks and a fresh run ID for
+each filesystem training job.
+
 Install only the integration you need:
 
 ```bash

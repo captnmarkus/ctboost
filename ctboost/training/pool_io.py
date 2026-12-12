@@ -28,6 +28,36 @@ class PreparedTrainingData:
     eval_names: List[str]
     feature_pipeline: Optional[FeaturePipeline] = None
 
+
+def _align_pandas_pools(
+    prepared: PreparedTrainingData, init_model: Any, *, replay: bool, distributed: bool
+) -> PreparedTrainingData:
+    if prepared.feature_pipeline is not None:
+        return prepared
+    initial = getattr(init_model, "_booster", init_model)
+    fitted = getattr(initial, "data_schema", {}).get("pandas_categories")
+    # Snapshot validation must see the actual input vocabulary, before
+    # potentially unseen training labels are mapped to the missing code.
+    if fitted and not replay:
+        prepared.pool = prepared.pool._align_pandas_categories(fitted)
+    categories = prepared.pool._pandas_categories
+    if categories:
+        for evaluation in prepared.eval_pools:
+            if (
+                evaluation.feature_names is not None and prepared.pool.feature_names is not None
+                and evaluation.feature_names != prepared.pool.feature_names
+            ):
+                raise ValueError("evaluation feature names and order must match the training data")
+        # A category missing on this rank may be known on another rank.
+        # Wait for the global vocabulary before mapping unseen values to -1.
+        if not distributed:
+            prepared.eval_pools = [
+                evaluation._align_pandas_categories(categories)
+                for evaluation in prepared.eval_pools
+            ]
+    return prepared
+
+
 def prepare_training_data(
     pool: Any,
     params: Mapping[str, Any],
@@ -49,6 +79,7 @@ def prepare_training_data(
     init_model: Any = None,
     refit_init_pipeline: bool = False,
 ) -> PreparedTrainingData:
+    distributed_config = _normalize_distributed_config(params)
     if isinstance(pool, PreparedTrainingData):
         if (
             label is not None
@@ -74,7 +105,7 @@ def prepare_training_data(
         # Native training may release storage from releasable pools after
         # quantization.  Clone the lightweight handles so a prepared bundle
         # remains reusable across fits, including the native-only eval path.
-        return PreparedTrainingData(
+        prepared = PreparedTrainingData(
             pool=_clone_pool(pool.pool, releasable_feature_storage=True),
             eval_pools=[
                 _clone_pool(eval_pool, releasable_feature_storage=True)
@@ -83,9 +114,11 @@ def prepare_training_data(
             eval_names=list(pool.eval_names),
             feature_pipeline=pool.feature_pipeline,
         )
+        return _align_pandas_pools(
+            prepared, init_model, replay=refit_init_pipeline, distributed=distributed_config is not None
+        )
 
     config = dict(params)
-    distributed_config = _normalize_distributed_config(config)
     init_pipeline = _resolve_init_model_pipeline(init_model)
     shared_feature_pipeline = init_pipeline
 
@@ -122,55 +155,14 @@ def prepare_training_data(
     else:
         if label is None:
             raise ValueError("label must be provided when training data is not a Pool")
-        if init_pipeline is not None:
-            if uses_feature_pipeline_params(config):
-                _assert_compatible_feature_pipeline(init_pipeline, config)
-            shared_feature_pipeline = init_pipeline
-            pool = _prepare_pool_from_raw(
-                pool,
-                label,
-                group_id=group_id,
-                weight=weight,
-                group_weight=group_weight,
-                subgroup_id=subgroup_id,
-                baseline=baseline,
-                pairs=pairs,
-                pairs_weight=pairs_weight,
-                feature_names=feature_names,
-                column_roles=column_roles,
-                feature_metadata=feature_metadata,
-                categorical_schema=categorical_schema,
-                params=config,
-                feature_pipeline=shared_feature_pipeline,
-                # Ordered CTR values used while fitting are deliberately
-                # leakage-controlled and therefore differ from inference-time
-                # transforms.  Exact snapshot resume must deterministically
-                # regenerate those training values from the original labels.
-                fit_feature_pipeline=bool(
-                    refit_init_pipeline and shared_feature_pipeline.ordered_ctr
-                ),
-            )
-        elif distributed_config is not None and uses_feature_pipeline_params(config):
-            if distributed_config["backend"] == "tcp":
-                with _distributed_collective_context(distributed_config):
-                    pool, shared_feature_pipeline = _prepare_distributed_feature_pipeline_pool(
-                        pool,
-                        label,
-                        group_id=group_id,
-                        weight=weight,
-                        group_weight=group_weight,
-                        subgroup_id=subgroup_id,
-                        baseline=baseline,
-                        pairs=pairs,
-                        pairs_weight=pairs_weight,
-                        feature_names=feature_names,
-                        column_roles=column_roles,
-                        feature_metadata=feature_metadata,
-                        categorical_schema=categorical_schema,
-                        params=config,
-                        distributed=distributed_config,
-                    )
-            else:
+        configured = uses_feature_pipeline_params(config)
+        if init_pipeline is not None and configured:
+            _assert_compatible_feature_pipeline(init_pipeline, config)
+        # All fitted CTRs use prefix statistics. Replay them in global row
+        # order for snapshots, keeping inference transforms for warm starts.
+        replay_ctr = init_pipeline is not None and refit_init_pipeline and init_pipeline._has_ctr_states
+        if distributed_config is not None and (replay_ctr or (init_pipeline is None and configured)):
+            with _distributed_collective_context(distributed_config):
                 pool, shared_feature_pipeline = _prepare_distributed_feature_pipeline_pool(
                     pool,
                     label,
@@ -187,6 +179,7 @@ def prepare_training_data(
                     categorical_schema=categorical_schema,
                     params=config,
                     distributed=distributed_config,
+                    pipeline=init_pipeline,
                 )
         else:
             pool = _prepare_pool_from_raw(
@@ -204,6 +197,8 @@ def prepare_training_data(
                 feature_metadata=feature_metadata,
                 categorical_schema=categorical_schema,
                 params=config,
+                feature_pipeline=init_pipeline,
+                fit_feature_pipeline=init_pipeline is None or replay_ctr,
             )
     if not isinstance(pool, Pool):
         raise TypeError("pool must be an instance of ctboost.Pool")
@@ -244,10 +239,13 @@ def prepare_training_data(
                 )
             )
 
-    return PreparedTrainingData(
+    prepared = PreparedTrainingData(
         pool=pool,
         eval_pools=eval_pools,
         eval_names=resolved_eval_names,
         feature_pipeline=feature_pipeline,
+    )
+    return _align_pandas_pools(
+        prepared, init_model, replay=refit_init_pipeline, distributed=distributed_config is not None
     )
 

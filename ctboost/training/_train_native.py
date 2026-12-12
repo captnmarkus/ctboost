@@ -8,7 +8,12 @@ from typing import Any, Dict, List, Optional
 from .. import _core
 from ..core import Pool
 from .booster import Booster
-from .resume import _initial_evals_result_from_model, _initial_learning_rate_history_from_model
+from .resume import (
+    _best_observed_iteration,
+    _initial_evals_result_from_model,
+    _initial_learning_rate_history_from_model,
+    _initial_metric_history,
+)
 from .schema import _pool_schema_metadata
 
 
@@ -108,6 +113,7 @@ def _train_native_only(
     distributed_quantization_schema: Optional[Dict[str, Any]],
     weighted_pool: Pool,
     weighted_eval_pools: List[Pool],
+    class_weighting: Dict[str, Any],
     feature_pipeline: Any,
     resolved_init_model: Any,
     resolved_snapshot_path: Optional[Path],
@@ -115,20 +121,29 @@ def _train_native_only(
     native_eval_metric: str,
     native_eval_name: Optional[str],
     reported_eval_metric: str,
+    maximize_metric: bool,
 ) -> Booster:
     init_booster = getattr(resolved_init_model, "_booster", resolved_init_model)
-    if (
-        init_state is not None
-        and isinstance(init_booster, Booster)
-        and init_state.get("boosting_type") == "DART"
-        and early_stopping > 0
-        and 0 <= init_booster.best_iteration < init_booster.num_iterations_trained - 1
-    ):
-        # Callback-trained models store their monitored history in the wrapper.
-        # Supply it to native DART so the same unavailable-best check applies.
+    resolved_eval_name = native_eval_name or "validation"
+    if init_state is not None and isinstance(init_booster, Booster) and weighted_eval_pools:
+        # Callback fits keep validation history in the wrapper. Restore it
+        # before fitting so native early stopping sees the same checkpoints.
+        history = _initial_metric_history(
+            _initial_evals_result_from_model(resolved_init_model),
+            init_state, resolved_eval_name, reported_eval_metric, init_booster.num_iterations_trained,
+        )
+        best = _best_observed_iteration(history, maximize_metric)
+        if (
+            best >= 0 and init_state.get("boosting_type") == "DART" and early_stopping > 0
+            and init_booster.best_iteration == len(history) - 1
+        ):
+            # A rebased DART checkpoint cannot recover an earlier ensemble.
+            best = init_booster.best_iteration
         init_state = dict(init_state)
-        init_state["best_iteration"] = init_booster.best_iteration
-        init_state["eval_loss_history"] = init_booster.eval_loss_history
+        init_state["best_iteration"] = best
+        init_state["eval_loss_history"] = history if best >= 0 else []
+        if best >= 0:
+            init_state["best_score"] = history[best]
     booster = _make_native_booster(
         native_params,
         iterations,
@@ -139,7 +154,6 @@ def _train_native_only(
     native_eval_pool = weighted_eval_pools[0] if weighted_eval_pools else None
     begin_iteration = int(booster.num_iterations_trained())
     seeded_learning_rate_history = _initial_learning_rate_history_from_model(resolved_init_model)
-    seeded_evals_result = _initial_evals_result_from_model(resolved_init_model)
     booster.fit(
         weighted_pool._handle,
         None if native_eval_pool is None else native_eval_pool._handle,
@@ -149,7 +163,7 @@ def _train_native_only(
     trained_booster = Booster(
         booster,
         feature_pipeline=feature_pipeline,
-        training_metadata=None,
+        training_metadata={"class_weighting": class_weighting},
     )
     if seeded_learning_rate_history is None:
         learning_rate_history = [trained_booster.learning_rate] * trained_booster.num_iterations_trained
@@ -172,50 +186,13 @@ def _train_native_only(
         "learning_rate_history": learning_rate_history,
     }
     if native_eval_pool is not None:
-        resolved_eval_name = native_eval_name or "validation"
         result_metric_name = (
             "loss"
             if native_eval_name is None
             and reported_eval_metric.lower() == native_params["objective"].lower()
             else reported_eval_metric
         )
-        native_eval_history = [float(value) for value in booster.eval_loss_history()]
-        trained_iterations = int(booster.num_iterations_trained())
-        seeded_eval_history: List[float] = []
-        if seeded_evals_result is not None and resolved_eval_name in seeded_evals_result:
-            seeded_metrics = seeded_evals_result[resolved_eval_name]
-            matching_metric_name = next(
-                (
-                    metric_name
-                    for metric_name in (reported_eval_metric, result_metric_name)
-                    if metric_name in seeded_metrics
-                ),
-                None,
-            )
-            if matching_metric_name is None:
-                matching_metric_name = next(
-                    (
-                        metric_name
-                        for metric_name in seeded_metrics
-                        if metric_name.lower() == reported_eval_metric.lower()
-                    ),
-                    None,
-                )
-            if matching_metric_name is not None:
-                seeded_eval_history = [float(value) for value in seeded_metrics[matching_metric_name]]
-
-        if len(native_eval_history) >= trained_iterations:
-            eval_loss_history = native_eval_history[:trained_iterations]
-        elif seeded_eval_history:
-            newly_trained_iterations = max(trained_iterations - begin_iteration, 0)
-            new_eval_history = (
-                native_eval_history[-newly_trained_iterations:]
-                if newly_trained_iterations > 0
-                else []
-            )
-            eval_loss_history = seeded_eval_history[:begin_iteration] + new_eval_history
-        else:
-            eval_loss_history = native_eval_history
+        eval_loss_history = [float(value) for value in booster.eval_loss_history()]
 
         metadata.update(
             evals_result={

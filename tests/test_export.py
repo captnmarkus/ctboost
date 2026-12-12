@@ -11,6 +11,50 @@ import ctboost
 from ctboost.inference_manifest import _model_fingerprint
 
 
+@pytest.mark.parametrize("margin, label", [(-1e-8, "negative"), (0.0, "positive"), (1e-8, "positive")])
+def test_near_tie_classification_uses_margin_in_every_stage(tmp_path, margin, label):
+    X = np.ones((20, 1), dtype=np.float32)
+    model = ctboost.CTBoostClassifier(iterations=2, alpha=1.0, base_score=margin).fit(
+        X, np.asarray(["negative", "positive"] * 10)
+    )
+    assert model.predict(X[:1]).tolist() == [label]
+    assert [stage.tolist() for stage in model.staged_predict(X[:1])] == [[label], [label]]
+    for suffix in ("json", "py"):
+        path = tmp_path / f"tie.{suffix}"
+        model.export_model(path)
+        if suffix == "json":
+            predict_class = ctboost.load_exported_predictor(path).predict_class
+        else:
+            import runpy
+
+            predict_class = runpy.run_path(str(path))["predict_class"]
+        assert predict_class(X[:1]) == [label]
+
+
+@pytest.mark.parametrize("width, dimension", [(1, 2), (2, 2), (2, 3)])
+def test_embedding_only_raw_predictor_keeps_vectors_in_cells(tmp_path, width, dimension):
+    pd = pytest.importorskip("pandas")
+    X = pd.DataFrame({
+        f"e{i}": [np.arange(dimension, dtype=np.float32) + row + i for row in range(32)]
+        for i in range(width)
+    })
+    model = ctboost.CTBoostRegressor(
+        iterations=3, alpha=1.0, embedding_features=list(X.columns)
+    ).fit(X, np.arange(len(X), dtype=np.float32))
+    path = tmp_path / "embeddings.json"
+    model.export_model(path)
+    predictor = ctboost.load_exported_predictor(path)
+    query = X.iloc[[1, 30]]
+    rows = [[cell.tolist() for cell in row] for row in query.to_numpy()]
+    expected = model.predict(query)
+    for row in (rows[0], query.iloc[0], query.iloc[0].to_numpy(dtype=object), query.iloc[0].tolist()):
+        prediction = predictor.predict_raw(row)
+        assert np.isscalar(prediction)
+        assert prediction == pytest.approx(expected[0], abs=1e-6)
+    for batch in (rows, query, query.to_numpy(), np.asarray(rows)):
+        np.testing.assert_allclose(predictor.predict_raw(batch), expected, atol=1e-6)
+
+
 def test_booster_export_model_generates_standalone_python_predictor(tmp_path: Path):
     X, y = make_regression(
         n_samples=96,

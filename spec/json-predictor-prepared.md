@@ -41,8 +41,12 @@ before binning; accumulation and link functions use binary64.
 For feature `f`, cuts occupy
 `cut_values[cut_offsets[f]:cut_offsets[f + 1]]`.
 
-- Missing input (`NaN`) maps to the last bin for nan mode `2` (`Max`) and bin
-  zero otherwise.
+- Check every feature used by any split in the model, including splits the
+  row will not reach. Unused features still occupy their input columns but
+  their values do not affect scoring.
+- For a split feature, reject missing input (`NaN`) in mode `0` (`Forbidden`).
+  In mode `1` (`Min`) map it to bin zero. In mode `2` (`Max`) map it to
+  the last bin.
 - Numeric input maps to the number of cut values less than or equal to it
   (`upper_bound`), plus one when a `Min` missing bin precedes non-missing bins.
 - Categorical input maps to the first cut greater than or equal to it
@@ -65,8 +69,10 @@ Trees are interleaved by output dimension. Tree `t` contributes to output
 `tree_learning_rates`, when present, otherwise `learning_rate`.
 
 Binary objectives (`Logloss`, `binary_logloss`, `binary:logistic`) use a stable
-sigmoid and return probabilities in negative/positive order. Multiclass
-objectives (`MultiClass`, `softmax`, `softmaxloss`) use a stable softmax.
+sigmoid and return probabilities in negative/positive order. Select the
+positive label when the raw margin is at least zero. Multiclass objectives
+(`MultiClass`, `softmax`, `softmaxloss`) use a stable softmax. Select the first
+class with the largest raw score. Apply both rules before rounding probabilities.
 
 ## Validation requirements
 

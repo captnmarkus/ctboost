@@ -1,4 +1,5 @@
 #include "booster_internal.hpp"
+#include "distributed_filesystem.hpp"
 
 #include <chrono>
 #include <cstring>
@@ -154,7 +155,7 @@ DistributedMetricInputs MergeDistributedMetricInputs(
 std::filesystem::path DistributedMetricOperationDir(
     const DistributedCoordinator& coordinator,
     const char* label) {
-  return std::filesystem::path(coordinator.root) / coordinator.run_id /
+  return detail::DistributedRunDirectory(coordinator.root, coordinator.run_id) /
          ("tree_" + std::to_string(coordinator.tree_index)) /
          (std::string("booster_") + label);
 }
@@ -183,7 +184,8 @@ void WriteDistributedMetricPayload(const std::filesystem::path& path,
     throw std::runtime_error("failed to create distributed metric directory: " +
                              error.message());
   }
-  const std::filesystem::path temp_path = path.string() + ".tmp";
+  auto temp_path = path;
+  temp_path += ".tmp";
   std::ofstream output(temp_path, std::ios::binary | std::ios::trunc);
   if (!output) {
     throw std::runtime_error("failed to open distributed metric payload for writing");
@@ -262,21 +264,18 @@ DistributedMetricInputs AllGatherFilesystemMetricInputs(
     for (int rank = 1; rank < coordinator.world_size; ++rank) {
       const std::string prefix =
           "request_" + DistributedMetricRankName(rank) + "_" + root_nonce + "_";
-      while (request_paths[static_cast<std::size_t>(rank)].empty()) {
-        request_paths[static_cast<std::size_t>(rank)] =
-            FindDistributedMetricRequest(directory, prefix);
-        if (!request_paths[static_cast<std::size_t>(rank)].empty()) {
+      auto& request = request_paths[static_cast<std::size_t>(rank)];
+      while (true) {
+        request = FindDistributedMetricRequest(directory, prefix);
+        // A published path can be visible before it can be opened.
+        if (!request.empty() &&
+            TryReadDistributedMetricPayload(request, payloads[static_cast<std::size_t>(rank)])) {
           break;
         }
         if (std::chrono::steady_clock::now() >= deadline) {
           throw std::runtime_error("timed out waiting for distributed metric request");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      }
-      if (!TryReadDistributedMetricPayload(
-              request_paths[static_cast<std::size_t>(rank)],
-              payloads[static_cast<std::size_t>(rank)])) {
-        throw std::runtime_error("failed to read distributed metric request");
       }
     }
     DistributedMetricInputs merged = MergeDistributedMetricInputs(payloads);
@@ -405,10 +404,11 @@ LeafStatistics AllReduceFilesystemLeafStatistics(
     for (int rank = 1; rank < coordinator.world_size; ++rank) {
       const std::string prefix =
           "request_" + DistributedMetricRankName(rank) + "_" + root_nonce + "_";
-      while (request_paths[static_cast<std::size_t>(rank)].empty()) {
-        request_paths[static_cast<std::size_t>(rank)] =
-            FindDistributedMetricRequest(directory, prefix);
-        if (!request_paths[static_cast<std::size_t>(rank)].empty()) {
+      auto& request = request_paths[static_cast<std::size_t>(rank)];
+      while (true) {
+        request = FindDistributedMetricRequest(directory, prefix);
+        if (!request.empty() &&
+            TryReadDistributedMetricPayload(request, payloads[static_cast<std::size_t>(rank)])) {
           break;
         }
         if (std::chrono::steady_clock::now() >= deadline) {
@@ -416,12 +416,6 @@ LeafStatistics AllReduceFilesystemLeafStatistics(
               "timed out waiting for distributed leaf statistic request");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      }
-      if (!TryReadDistributedMetricPayload(
-              request_paths[static_cast<std::size_t>(rank)],
-              payloads[static_cast<std::size_t>(rank)])) {
-        throw std::runtime_error(
-            "failed to read distributed leaf statistic request");
       }
     }
     const LeafStatistics reduced = ReduceLeafStatisticPayloads(payloads);

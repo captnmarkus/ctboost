@@ -37,6 +37,7 @@ public final class JsonPredictor {
     private final int predictionDimension;
     private final int numFeatures;
     private final Quantization quantization;
+    private final boolean[] splitFeatures;
     private final Tree[] trees;
     private final JsonNode classLabels;
     private final JsonNode inferenceManifest;
@@ -102,12 +103,18 @@ public final class JsonPredictor {
             throw invalid("tree_learning_rates cannot exceed the iteration count");
         }
         this.trees = new Tree[treeNodes.size()];
+        this.splitFeatures = new boolean[numFeatures];
         for (int index = 0; index < trees.length; ++index) {
             JsonNode treeNode = treeNodes.get(index);
             if (!(treeNode instanceof ObjectNode treeObject)) {
                 throw invalid("trees[" + index + "] must be an object");
             }
             trees[index] = Tree.parse(treeObject, quantization, index);
+            for (Node node : trees[index].nodes) {
+                if (!node.leaf) {
+                    splitFeatures[node.feature] = true;
+                }
+            }
         }
 
         JsonNode labels = root.get("class_labels");
@@ -171,7 +178,7 @@ public final class JsonPredictor {
             throw new IllegalArgumentException(
                     "expected " + numFeatures + " features, got " + row.length);
         }
-        int[] bins = quantization.binRow(row);
+        int[] bins = quantization.binRow(row, splitFeatures);
         double[] scores = Arrays.copyOf(baseScore, baseScore.length);
         for (int treeIndex = 0; treeIndex < trees.length; ++treeIndex) {
             int iterationIndex = treeIndex / predictionDimension;
@@ -229,12 +236,20 @@ public final class JsonPredictor {
                 "predictProba is only available for classification objectives");
     }
 
-    /** Return the zero-based maximum-probability class index. */
+    /** Return the zero-based class index, choosing the positive class at zero margin. */
     public int predictClassIndex(float[] row) {
-        double[] probabilities = predictProba(row);
+        double[] raw = predictRaw(row);
+        String normalized = normalizeObjective(objectiveName);
+        if (isBinaryObjective(normalized)) {
+            return raw[0] >= 0.0 ? 1 : 0;
+        }
+        if (!isMulticlassObjective(normalized)) {
+            throw new IllegalStateException(
+                    "predictClassIndex is only available for classification objectives");
+        }
         int best = 0;
-        for (int index = 1; index < probabilities.length; ++index) {
-            if (probabilities[index] > probabilities[best]) {
+        for (int index = 1; index < raw.length; ++index) {
+            if (raw[index] > raw[best]) {
                 best = index;
             }
         }
@@ -590,10 +605,12 @@ public final class JsonPredictor {
                     bins, offsets, cuts, categorical, missing, nanMode, nanModes);
         }
 
-        private int[] binRow(float[] row) {
+        private int[] binRow(float[] row, boolean[] splitFeatures) {
             int[] result = new int[bins.length];
             for (int feature = 0; feature < bins.length; ++feature) {
-                result[feature] = binValue(feature, row[feature]);
+                if (splitFeatures[feature]) {
+                    result[feature] = binValue(feature, row[feature]);
+                }
             }
             return result;
         }
@@ -605,6 +622,9 @@ public final class JsonPredictor {
             }
             int nanMode = nanModes.length == 0 ? defaultNanMode : nanModes[feature];
             if (Float.isNaN(value)) {
+                if (nanMode == 0) {
+                    throw new IllegalArgumentException("NaN values are not allowed when nan_mode='Forbidden'");
+                }
                 return nanMode == 2 ? binCount - 1 : 0;
             }
             int nonMissingBins = binCount - missing[feature];

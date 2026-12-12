@@ -1,8 +1,8 @@
 # Release history
 
-CTBoost 0.1.64 adds expectile regression, cross-validated selection of the
-boosting-round count, and a fix for pandas columns with colliding names.
-[Release notes](release-0.1.64.md)
+CTBoost 0.1.65 fixes early stopping at extreme scores, weighted ranking
+and survival training, distributed category encoding, and exported predictions.
+[Release notes](release-0.1.65.md)
 
 Use the current [getting-started](getting-started.md),
 [deployment](guides/deployment.md), and [compatibility](reference/compatibility.md)
@@ -14,6 +14,7 @@ reported at the time. Their status statements are historical; see
 
 | Release | Notes |
 |---|---|
+| [0.1.65](release-0.1.65.md) | Losses, distributed training, snapshot replay, and exported predictions |
 | [0.1.64](release-0.1.64.md) | Expectile regression, round selection, and categorical column-name fixes |
 | [0.1.63](release-0.1.63.md) | Rare numeric values and pandas categorical inputs |
 | [0.1.62](release-0.1.62.md) | Categorical serving, compact JSON, CTR precision, and JVM security update |

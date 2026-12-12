@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import pickle
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -109,17 +110,18 @@ def _validate_model_document(document: Dict[str, Any]) -> None:
 
 
 def _normalize_model_format(path: Path, model_format: Optional[str]) -> str:
+    suffix = path.suffix.lower()
     if model_format is None or model_format == "auto":
-        suffix = path.suffix.lower()
-        if suffix in PICKLE_MODEL_SUFFIXES:
-            return "pickle"
-        if suffix in JSON_MODEL_SUFFIXES:
-            return "json"
-        return "json"
+        return "pickle" if suffix in PICKLE_MODEL_SUFFIXES else "json"
 
     normalized = str(model_format).lower()
     if normalized not in {"json", "pickle"}:
         raise ValueError("model_format must be one of: auto, json, pickle")
+    # Both loaders select a decoder by recognized suffix before inspecting content.
+    if normalized == "json" and suffix in PICKLE_MODEL_SUFFIXES:
+        raise ValueError("json cannot use a pickle filename. Use .ctb, .ctboost, or .json")
+    if normalized == "pickle" and suffix in JSON_MODEL_SUFFIXES:
+        raise ValueError("pickle cannot use a JSON model filename. Use .pkl or .pickle")
     return normalized
 
 
@@ -129,9 +131,35 @@ def _looks_like_json(path: Path) -> bool:
     return prefix.startswith(b"{")
 
 
+def _metric_history(history: list, *, loading: bool) -> list:
+    """Represent unobserved validation rounds as JSON null, and as NaN in memory."""
+    if loading:
+        return [float("nan") if value is None else value for value in history]
+    return [None if math.isnan(value) else value for value in history]
+
+
+def _metric_results(results: Dict[str, Any], *, loading: bool) -> Dict[str, Any]:
+    return {
+        dataset: {name: _metric_history(history, loading=loading) for name, history in metrics.items()}
+        for dataset, metrics in results.items()
+    }
+
+
+def _metric_history_state(state: Optional[Dict[str, Any]], *, loading: bool) -> Optional[Dict[str, Any]]:
+    if state is None:
+        return None
+    result = dict(state)
+    if "eval_loss_history" in state:
+        result["eval_loss_history"] = _metric_history(state["eval_loss_history"], loading=loading)
+    if "evals_result" in state:
+        result["evals_result"] = _metric_results(state["evals_result"], loading=loading)
+    return result
+
+
 def _booster_document(
     handle: Any,
     *,
+    for_json: bool = False,
     feature_pipeline_state: Optional[Dict[str, Any]] = None,
     training_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
@@ -141,6 +169,10 @@ def _booster_document(
         "artifact_type": "ctboost.booster",
         "booster_state": state,
     }
+    # Pickle retains float NaNs so the native loader can consume its history directly.
+    if for_json:
+        document["booster_state"] = _metric_history_state(state, loading=False)
+        training_state = _metric_history_state(training_state, loading=False)
     if feature_pipeline_state is not None:
         document["feature_pipeline_state"] = _serialize_json_value(feature_pipeline_state)
     if training_state is not None:
@@ -167,6 +199,7 @@ def save_booster(
     path.parent.mkdir(parents=True, exist_ok=True)
     document = _booster_document(
         handle,
+        for_json=resolved_format == "json",
         feature_pipeline_state=feature_pipeline_state,
         training_state=training_state,
     )
@@ -202,7 +235,10 @@ def load_booster_document(path: Path) -> Dict[str, Any]:
     if "feature_pipeline_state" in document:
         document["feature_pipeline_state"] = _deserialize_json_value(document["feature_pipeline_state"])
     if "training_state" in document:
-        document["training_state"] = _deserialize_json_value(document["training_state"])
+        document["training_state"] = _metric_history_state(
+            _deserialize_json_value(document["training_state"]), loading=True
+        )
+    document["booster_state"] = _metric_history_state(document["booster_state"], loading=True)
     return document
 
 

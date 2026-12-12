@@ -16,24 +16,33 @@ void PairLogitLoss::compute_gradients(const std::vector<float>& preds,
                                       const RankingMetadataView* ranking) const {
   const auto& resolved_group_ids =
       detail::ValidateRankingInputs(preds, labels, num_classes, ranking);
+  const auto* weights = ranking->row_weights;
+  if (weights != nullptr && weights->size() != labels.size()) {
+    throw std::invalid_argument("PairLogit row weights must match the number of labels");
+  }
 
   out_g.assign(preds.size(), 0.0F);
   out_h.assign(preds.size(), 0.0F);
 
   std::size_t pair_count = 0;
-  auto apply_pair = [&](std::size_t winner, std::size_t loser, float pair_weight) {
-    if (!(pair_weight > 0.0F)) {
+  auto apply_pair = [&](std::size_t winner, std::size_t loser, double pair_weight) {
+    const double winner_weight = weights == nullptr ? 1.0 : (*weights)[winner];
+    const double loser_weight = weights == nullptr ? 1.0 : (*weights)[loser];
+    if (!(pair_weight > 0.0 && winner_weight > 0.0 && loser_weight > 0.0)) {
       return;
     }
+    // Both endpoints must receive the same pair weight after the tree
+    // builder multiplies their derivatives by their own sample weights.
+    pair_weight *= std::sqrt(winner_weight * loser_weight);
     const float margin = preds[winner] - preds[loser];
-    const float probability = detail::Sigmoid(margin);
-    const float gradient = (probability - 1.0F) * pair_weight;
-    const float hessian = probability * (1.0F - probability) * pair_weight;
+    const double error = detail::Sigmoid(-margin);
+    const double gradient = -error * pair_weight;
+    const double hessian = detail::Sigmoid(margin) * error * pair_weight;
 
-    out_g[winner] += gradient;
-    out_g[loser] -= gradient;
-    out_h[winner] += hessian;
-    out_h[loser] += hessian;
+    out_g[winner] += static_cast<float>(gradient / winner_weight);
+    out_g[loser] -= static_cast<float>(gradient / loser_weight);
+    out_h[winner] += static_cast<float>(hessian / winner_weight);
+    out_h[loser] += static_cast<float>(hessian / loser_weight);
     ++pair_count;
   };
 
@@ -41,7 +50,8 @@ void PairLogitLoss::compute_gradients(const std::vector<float>& preds,
     for (const RankingPair& pair : *ranking->pairs) {
       const std::size_t winner = static_cast<std::size_t>(pair.winner);
       const std::size_t loser = static_cast<std::size_t>(pair.loser);
-      apply_pair(winner, loser, pair.weight * detail::ResolveGroupWeight(ranking, winner));
+      apply_pair(winner, loser,
+                 static_cast<double>(pair.weight) * detail::ResolveGroupWeight(ranking, winner));
     }
   } else {
     std::unordered_map<std::int64_t, std::vector<std::size_t>> group_rows;

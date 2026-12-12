@@ -20,6 +20,11 @@ struct SurvivalLabel {
 
 std::vector<SurvivalLabel> ParseSignedSurvivalLabels(const std::vector<float>& labels,
                                                      const char* objective_name);
+double CoxLossAndDerivatives(const std::vector<float>& preds,
+                             const std::vector<float>& labels,
+                             const std::vector<float>* weights,
+                             std::vector<float>* gradients,
+                             std::vector<float>* hessians);
 float Sigmoid(float margin);
 int LabelToClassIndex(float label, int num_classes);
 void ValidateMulticlassSizes(const std::vector<float>& preds,

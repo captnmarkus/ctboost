@@ -11,11 +11,11 @@ if TYPE_CHECKING:
     from .pool import Pool
 
 
-def _normalize_group_id(group_id: Any) -> Optional[np.ndarray]:
-    return _normalize_identifier_array(group_id, name="group_id")
+def _normalize_group_id(group_id: Any, *, vocabularies=None) -> Optional[np.ndarray]:
+    return _normalize_identifier_array(group_id, name="group_id", vocabularies=vocabularies)
 
 
-def _normalize_identifier_array(values: Any, *, name: str) -> Optional[np.ndarray]:
+def _normalize_identifier_array(values: Any, *, name: str, vocabularies=None) -> Optional[np.ndarray]:
     if values is None:
         return None
     if _is_pandas_series(values):
@@ -25,7 +25,10 @@ def _normalize_identifier_array(values: Any, *, name: str) -> Optional[np.ndarra
         raise ValueError(f"{name} must be a 1D array")
     if np.issubdtype(group_array.dtype, np.integer):
         return np.ascontiguousarray(group_array, dtype=np.int64)
-    _, inverse = np.unique(group_array, return_inverse=True)
+    labels, inverse = np.unique(group_array, return_inverse=True)
+    if vocabularies is not None:
+        # A Pool can itself be one batch of a larger ranking dataset.
+        vocabularies[name] = labels
     return np.ascontiguousarray(inverse, dtype=np.int64)
 
 
@@ -109,6 +112,7 @@ def _clone_pool(
     feature_metadata: Any = None,
     categorical_schema: Any = None,
     releasable_feature_storage: bool = True,
+    dense_data_override: Any = None,
 ) -> "Pool":
     resolved_label = pool.label if label is None else label
     resolved_weight = pool.weight if weight is None else weight
@@ -173,7 +177,9 @@ def _clone_pool(
             _releasable_feature_storage=releasable_feature_storage,
         )
     else:
-        dense_data = getattr(pool, "_dense_data_ref", None)
+        dense_data = dense_data_override
+        if dense_data is None:
+            dense_data = getattr(pool, "_dense_data_ref", None)
         if dense_data is None:
             dense_data = pool.data
         from .pool import Pool
@@ -196,5 +202,10 @@ def _clone_pool(
             _releasable_feature_storage=releasable_feature_storage,
         )
     cloned._feature_pipeline = getattr(pool, "_feature_pipeline", None)
+    cloned._pandas_categories = getattr(pool, "_pandas_categories", None)
+    for name, labels in getattr(pool, "_identifier_values", {}).items():
+        supplied = group_id if name == "group_id" else subgroup_id
+        if supplied is None or supplied is getattr(pool, name):
+            cloned._identifier_values[name] = labels
     cloned._external_memory_backing = getattr(pool, "_external_memory_backing", None)
     return cloned

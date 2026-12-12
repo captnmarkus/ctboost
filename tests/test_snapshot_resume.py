@@ -131,6 +131,56 @@ def test_completed_snapshot_still_validates_resume_contract(tmp_path: Path, chan
         )
 
 
+@pytest.mark.parametrize(
+    ("saved", "equivalent", "changed", "mismatch"),
+    [
+        ({"scale_pos_weight": 4.0}, {"scale_pos_weight": 4}, {"scale_pos_weight": 1.0}, "scale_pos_weight"),
+        ({"class_weights": [1.0, 3.0]}, {"class_weights": {1: 3.0, 0: 1.0}},
+         {"class_weights": [1.0, 2.0]}, "class_weights"),
+        ({"auto_class_weights": "Balanced"}, {"auto_class_weights": "balanced"}, {}, "auto_class_weights"),
+        ({}, {}, {"scale_pos_weight": 4.0}, "scale_pos_weight"),
+    ],
+)
+@pytest.mark.parametrize("periodic", [False, True])
+def test_snapshot_validates_class_weighting(tmp_path, saved, equivalent, changed, mismatch, periodic):
+    X = np.linspace(-1, 1, 100, dtype=np.float32).reshape(-1, 1)
+    y = (X[:, 0] > 0.5).astype(np.float32)
+    pool = ctboost.Pool(X, y)
+    params = {"objective": "Logloss", "max_depth": 2, "random_seed": 17}
+    path = tmp_path / "weights.ctb"
+    initial = ctboost.train(
+        pool, {**params, **saved}, num_boost_round=2,
+        snapshot_path=path if periodic else None, snapshot_interval=1,
+    )
+    if not periodic:
+        initial.save_model(path)
+    for rounds in (2, 4):
+        with pytest.raises(ValueError, match=f"mismatch for '{mismatch}'"):
+            ctboost.train(
+                pool, {**params, **changed}, num_boost_round=rounds, resume_from_snapshot=path,
+            )
+        resumed = ctboost.train(
+            pool, {**params, **equivalent}, num_boost_round=rounds, resume_from_snapshot=path,
+        )
+        full = ctboost.train(pool, {**params, **saved}, num_boost_round=rounds)
+        np.testing.assert_allclose(resumed.predict(X), full.predict(X), rtol=1e-6, atol=1e-6)
+    # Intentional weighting changes are still allowed through init_model.
+    changed_model = ctboost.train(pool, {**params, **changed}, num_boost_round=1, init_model=initial)
+    assert changed_model.num_iterations_trained == 3
+
+
+def test_legacy_snapshot_without_class_weighting_remains_resumable(tmp_path):
+    X = np.arange(60, dtype=np.float32).reshape(30, 2)
+    pool = ctboost.Pool(X, (X[:, 0] > 36).astype(np.float32))
+    params = {"objective": "Logloss", "scale_pos_weight": 2.0}
+    initial = ctboost.train(pool, params, num_boost_round=2)
+    del initial._training_metadata["class_weighting"]
+    path = tmp_path / "legacy.ctb"
+    initial.save_model(path)
+    resumed = ctboost.train(pool, params, num_boost_round=3, resume_from_snapshot=path)
+    assert resumed.num_iterations_trained == 3
+
+
 def test_completed_snapshot_returns_unchanged_model_after_validation(tmp_path: Path):
     X = np.arange(80, dtype=np.float32).reshape(40, 2)
     pool = ctboost.Pool(X, X[:, 0])

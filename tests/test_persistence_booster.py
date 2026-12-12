@@ -18,6 +18,28 @@ from ctboost.distributed import (
     distributed_tcp_request,
 )
 
+
+def test_explicit_save_format_must_match_known_suffix_before_overwriting(tmp_path):
+    features = np.arange(24, dtype=np.float32).reshape(12, 2)
+    estimator = ctboost.CTBoostClassifier(iterations=2, max_depth=1, alpha=1.0).fit(
+        features, np.arange(len(features)) % 2
+    )
+    for model in (estimator, estimator.get_booster()):
+        for suffix, valid_format in (
+            (".ctb", "json"), (".CTBOOST", "json"), (".json", "json"),
+            (".pkl", "pickle"), (".PICKLE", "pickle"),
+        ):
+            path = tmp_path / ("model" + suffix)
+            model.save_model(path, model_format=valid_format)
+            original = path.read_bytes()
+            invalid_format = "pickle" if valid_format == "json" else "json"
+            with pytest.raises(ValueError, match="cannot use"):
+                model.save_model(path, model_format=invalid_format)
+            assert path.read_bytes() == original
+            restored = type(model).load_model(path)
+            np.testing.assert_array_equal(restored.predict(features), model.predict(features))
+
+
 def test_booster_save_load_and_staged_predict_round_trip(tmp_path: Path):
     X, y = make_regression(
         n_samples=160,

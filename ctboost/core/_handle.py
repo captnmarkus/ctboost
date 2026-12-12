@@ -29,6 +29,7 @@ def _pool_from_handle(
     sparse_components: Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, Tuple[int, int]]],
     cuda_quantized_data: Any = None,
     quantization_schema_state: Any = None,
+    identifier_values: Any = None,
 ) -> Any:
     self = cls.__new__(cls)
     self._handle = handle
@@ -54,6 +55,8 @@ def _pool_from_handle(
     self._cuda_quantized_ref = cuda_quantized_data
     self._quantization_schema_state = quantization_schema_state
     self._feature_pipeline = None
+    self._identifier_values = {} if identifier_values is None else identifier_values
+    self._pandas_categories = None
     self._external_memory_backing = None
     if self.weight is not None and (self.weight.ndim != 1 or self.weight.shape[0] != self.num_rows):
         raise ValueError("weight size must match the number of data rows")

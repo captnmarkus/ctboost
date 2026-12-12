@@ -416,6 +416,12 @@ ctboost_load_predictor <- function(path, max_artifact_bytes = 512 * 1024^2) {
   trees <- lapply(seq_along(tree_documents), function(index) {
     .ctb_parse_tree(tree_documents[[index]], quantization, index - 1L)
   })
+  split_features <- logical(num_features)
+  for (tree in trees) {
+    for (node in tree) {
+      if (!node$leaf) split_features[[node$feature + 1L]] <- TRUE
+    }
+  }
 
   labels <- document$class_labels
   if (!is.null(labels)) {
@@ -443,6 +449,7 @@ ctboost_load_predictor <- function(path, max_artifact_bytes = 512 * 1024^2) {
       base_score = base_score,
       prediction_dimension = prediction_dimension,
       num_features = num_features,
+      split_features = which(split_features),
       quantization = quantization,
       trees = trees,
       class_labels = labels,
@@ -502,6 +509,9 @@ ctboost_load_predictor <- function(path, max_artifact_bytes = 512 * 1024^2) {
     schema$nan_modes[[feature]]
   }
   if (is.na(value)) {
+    if (nan_mode == 0L) {
+      .ctb_stop("NaN values are not allowed when nan_mode='Forbidden'")
+    }
     return(if (nan_mode == 2L) bins - 1L else 0L)
   }
   non_missing_bins <- bins - schema$missing[[feature]]
@@ -521,7 +531,7 @@ ctboost_load_predictor <- function(path, max_artifact_bytes = 512 * 1024^2) {
 
 .ctb_score_row <- function(object, row) {
   bins <- integer(object$num_features)
-  for (feature in seq_len(object$num_features)) {
+  for (feature in object$split_features) {
     bins[[feature]] <- .ctb_bin_value(object$quantization, feature, row[[feature]])
   }
   scores <- object$base_score
@@ -647,10 +657,16 @@ ctboost_predict_proba <- function(object, newdata) {
 #' @inheritParams ctboost_predict_raw
 #' @export
 ctboost_predict_class <- function(object, newdata) {
-  probabilities <- ctboost_predict_proba(object, newdata)
+  raw <- ctboost_predict_raw(object, newdata)
   single <- is.null(dim(newdata))
-  probability_matrix <- if (single) matrix(probabilities, nrow = 1L) else probabilities
-  indices <- max.col(probability_matrix, ties.method = "first") - 1L
+  if (object$normalized_objective %in% c("logloss", "binary_logloss", "binary:logistic")) {
+    indices <- as.integer(raw >= 0)
+  } else if (object$normalized_objective %in% c("multiclass", "softmax", "softmaxloss")) {
+    scores <- if (single) matrix(raw, nrow = 1L) else raw
+    indices <- max.col(scores, ties.method = "first") - 1L
+  } else {
+    .ctb_stop("class prediction is only available for classification objectives")
+  }
   if (is.null(object$class_labels)) {
     return(if (single) indices[[1L]] else indices)
   }

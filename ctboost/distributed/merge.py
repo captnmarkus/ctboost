@@ -115,7 +115,12 @@ def _merge_payloads(shards: List[Dict[str, Any]]) -> Pool:
             raise ValueError("distributed shards must agree on cat_features")
         if shard["feature_names"] != feature_names:
             raise ValueError("distributed shards must agree on feature_names")
-    return _merge_dense_payloads(shards) if storage_kinds == {"dense"} else _merge_sparse_payloads(shards)
+        if shard.get("pandas_categories") != shards[0].get("pandas_categories"):
+            raise ValueError("distributed shards must agree on pandas categories")
+    merged = _merge_dense_payloads(shards) if storage_kinds == {"dense"} else _merge_sparse_payloads(shards)
+    merged._pandas_categories = shards[0].get("pandas_categories")
+    merged.categorical_schema = shards[0].get("categorical_schema")
+    return merged
 
 
 def _quantization_schema_from_debug_histogram(hist_state: Dict[str, Any]) -> Dict[str, Any]:

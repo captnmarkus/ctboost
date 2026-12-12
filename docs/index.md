@@ -12,9 +12,9 @@ and optional CUDA acceleration.
 
 </div>
 
-CTBoost 0.1.64 adds expectile regression and cross-validated selection of the
-boosting-round count. It also corrects category encoding when multiple pandas
-columns have the same display name. [Release notes](release-0.1.64.md)
+CTBoost 0.1.65 fixes early stopping at extreme scores, weighted ranking
+and survival training, distributed category encoding, and exported predictions.
+[Release notes](release-0.1.65.md)
 
 !!! info "Project status"
     CTBoost is an alpha project. Its API and model format are tested extensively,

@@ -39,6 +39,27 @@ final class JsonPredictorConformanceTest {
     }
 
     @Test
+    void forbiddenRejectsMissingValuesOnlyInSplitFeatures() throws Exception {
+        ObjectNode document = (ObjectNode) read("prepared_regression_v1.json");
+        ((ObjectNode) document.get("quantization_schema")).putArray("nan_modes").add(0).add(0);
+        ObjectNode tree = (ObjectNode) document.get("trees").get(0);
+        JsonNode nodes = tree.get("nodes");
+        tree.putArray("nodes").add(nodes.get(0)).add(nodes.get(1)).add(nodes.get(4));
+        Path artifact = Files.createTempFile("ctboost-forbidden", ".json");
+        try {
+            MAPPER.writeValue(artifact.toFile(), document);
+            JsonPredictor predictor = JsonPredictor.load(artifact);
+            IllegalArgumentException error = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> predictor.predictRawScalar(new float[]{Float.NaN, 10f}));
+            assertTrue(error.getMessage().contains("Forbidden"));
+            assertEquals(1.5, predictor.predictRawScalar(new float[]{-1f, Float.NaN}), TOLERANCE);
+        } finally {
+            Files.deleteIfExists(artifact);
+        }
+    }
+
+    @Test
     void binaryV2MatchesRawProbabilityClassAndPerIterationRates() throws Exception {
         JsonNode cases = read("prepared_binary_v2.cases.json");
         JsonPredictor predictor = JsonPredictor.load(
@@ -60,6 +81,22 @@ final class JsonPredictorConformanceTest {
             assertEquals(
                     cases.get("class_labels").get(index),
                     predictor.predictClassLabel(rows[index]));
+        }
+    }
+
+    @Test
+    void binaryZeroMarginSelectsThePositiveLabel() throws Exception {
+        ObjectNode document = (ObjectNode) read("prepared_binary_v2.json");
+        document.putArray("base_score").add(0.625);
+        Path artifact = Files.createTempFile("ctboost-zero-margin", ".json");
+        try {
+            MAPPER.writeValue(artifact.toFile(), document);
+            JsonPredictor predictor = JsonPredictor.load(artifact);
+            float[] row = new float[]{-1f};
+            assertEquals(0.0, predictor.predictRawScalar(row), TOLERANCE);
+            assertEquals("positive", predictor.predictClassLabel(row).textValue());
+        } finally {
+            Files.deleteIfExists(artifact);
         }
     }
 

@@ -181,6 +181,7 @@ class FeaturePipeline:
         self.output_feature_names_: List[str] = []
         self._numeric_only = False
         self._categorical_only = False
+        self._has_ctr_states = False
         self._categorical_code_plan = None
 
         self._native = _core.NativeFeaturePipeline(
@@ -293,6 +294,7 @@ class FeaturePipeline:
 
     def _refresh_metadata(self) -> None:
         state = dict(self._native.to_state())
+        self._has_ctr_states = bool(state.get("ctr_states"))
         self._categorical_code_plan = (
             build_code_plan(state)
             if hasattr(self._native, "_transform_categorical_codes") else None

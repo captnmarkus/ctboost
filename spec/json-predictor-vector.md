@@ -29,7 +29,8 @@ invalid.
 
 ## Inputs and manifests
 
-Prepared feature arrays follow the format `2` contract. Python JSON predictors
+Prepared feature arrays follow the [format `2` quantization contract](json-predictor-prepared.md#quantization),
+including `Forbidden` validation on all split features. Python JSON predictors
 also support raw features when `expects_prepared_features` is false, embedding a
 validated feature pipeline of format `3`, `4` or `5` with categorical key encoding `2` and
 an inference manifest. This raw-feature mode requires the CTBoost runtime.

@@ -10,6 +10,8 @@ from sklearn.base import ClassifierMixin
 from ..core import Pool
 from ..core.columnar import _columnar_vector_to_numpy
 from ..training import _pool_from_data_and_label
+from ..training._distributed_payloads import _gather_metadata
+from ..training.distributed import _distributed_collective_context, _normalize_distributed_config
 from .base import _BaseCTBoost
 from .labels import _encode_classifier_eval_set
 from .serialization import PathLike, _serialize_value
@@ -227,6 +229,14 @@ class CTBoostClassifier(ClassifierMixin, _BaseCTBoost):
             raise ValueError("classification labels must be a 1D array")
 
         classes, inverse = np.unique(raw_labels, return_inverse=True)
+        if self.distributed_world_size > 1:
+            # A class may be absent from an individual shard. Encode targets
+            # and evaluation labels against the same vocabulary on every rank.
+            distributed = _normalize_distributed_config(vars(self))
+            with _distributed_collective_context(distributed):
+                parts = _gather_metadata(distributed, "classifier_labels", classes.tolist())
+            classes = np.unique(np.concatenate([np.asarray(part) for part in parts]))
+            inverse = np.searchsorted(classes, raw_labels)
         encoded_labels = inverse.astype(np.float32, copy=False)
 
         self.classes_ = classes
@@ -310,14 +320,17 @@ class CTBoostClassifier(ClassifierMixin, _BaseCTBoost):
         probabilities[~nonnegative] = exp_values / (1.0 + exp_values)
         return probabilities
 
+    def _classes_from_scores(self, scores: np.ndarray) -> np.ndarray:
+        # A small negative margin may round to probability 0.5 in float32.
+        if self.n_classes_ > 2:
+            indices = np.argmax(np.asarray(scores).reshape(-1, self.n_classes_), axis=1)
+        else:
+            indices = (np.asarray(scores).reshape(-1) >= 0.0).astype(np.int64)
+        return self.classes_[indices]
+
     def predict(self, X: Any, *, num_iteration: Optional[int] = None) -> Any:
         pool = self._transform_prediction_pool(X)
-        probabilities = self.predict_proba(pool, num_iteration=num_iteration)
-        if self.n_classes_ > 2:
-            indices = np.argmax(probabilities, axis=1)
-        else:
-            indices = (probabilities[:, 1] >= 0.5).astype(np.int64)
-        return self.classes_[indices]
+        return self._classes_from_scores(self._booster.predict(pool, num_iteration=num_iteration))
 
     def predict_proba(self, X: Any, *, num_iteration: Optional[int] = None) -> Any:
         pool = self._transform_prediction_pool(X)
@@ -342,9 +355,6 @@ class CTBoostClassifier(ClassifierMixin, _BaseCTBoost):
                 yield np.column_stack([1.0 - probabilities, probabilities])
 
     def staged_predict(self, X: Any) -> Iterable[Any]:
-        for probabilities in self.staged_predict_proba(X):
-            if self.n_classes_ > 2:
-                indices = np.argmax(probabilities, axis=1)
-            else:
-                indices = (probabilities[:, 1] >= 0.5).astype(np.int64)
-            yield self.classes_[indices]
+        pool = self._transform_prediction_pool(X)
+        for scores in self._booster.staged_predict(pool):
+            yield self._classes_from_scores(scores)

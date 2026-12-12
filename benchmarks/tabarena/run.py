@@ -738,6 +738,8 @@ def _build_experiments(
 
 
 def main() -> int:
+    args = _parse_args()
+    _validate_args(args)
     if gen_ctboost_cpu is None:
         raise SystemExit(
             "TabArena is not installed. Follow benchmarks/tabarena/README.md before running this module."
@@ -745,8 +747,6 @@ def main() -> int:
     from tabarena.benchmark.experiment import TabArenaV0pt1ExperimentBundle
     from tabarena.contexts import TabArenaContext
 
-    args = _parse_args()
-    _validate_args(args)
     datasets = args.datasets
     if datasets is None and args.subset == "lite":
         datasets = DEFAULT_LITE_DATASETS

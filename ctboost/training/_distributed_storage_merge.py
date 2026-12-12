@@ -243,8 +243,12 @@ def _merge_distributed_shards(run_root: Path, manifests: List[Dict[str, Any]]) -
             raise ValueError("distributed shards must agree on cat_features")
         if manifest["feature_names"] != feature_names:
             raise ValueError("distributed shards must agree on feature_names")
+        if manifest.get("pandas_categories") != manifests[0].get("pandas_categories"):
+            raise ValueError("distributed shards must agree on pandas categories")
 
-    if storage_kinds == {"dense"}:
-        return _merge_dense_distributed_shards(run_root, manifests)
-    return _merge_sparse_distributed_shards(run_root, manifests)
+    merge = _merge_dense_distributed_shards if storage_kinds == {"dense"} else _merge_sparse_distributed_shards
+    merged = merge(run_root, manifests)
+    merged._pandas_categories = manifests[0].get("pandas_categories")
+    merged.categorical_schema = manifests[0].get("categorical_schema")
+    return merged
 
