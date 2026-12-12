@@ -1494,9 +1494,10 @@ determines the output shape.</p>
 subgroup labels are mapped across all batches, including batches supplied
 as pools. Integer IDs must already be consistent across batches. For pandas
 categoricals, share one vocabulary and category order across the stream.</p>
-<p>The streaming bridge is numeric. Apply categorical, text, or embedding
-preprocessing before yielding batches. <code>Pool.from_batches(...)</code> is the
-equivalent convenience constructor.</p>
+<p>The assembled pool stores numeric values and category codes. Fit any
+target-based categorical, text or embedding transformations before
+yielding batches. <code>Pool.from_batches(...)</code> is the equivalent convenience
+constructor.</p>
 <h2 id="schema-metadata">Schema metadata<a class="headerlink" href="#schema-metadata" title="Permanent link">&para;</a></h2>
 <p>Attach stable names, roles, and application metadata directly to a pool:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">ctboost</span>

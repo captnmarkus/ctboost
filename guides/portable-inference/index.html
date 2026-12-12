@@ -1405,24 +1405,30 @@ acyclic traversal before scoring. Duplicate JSON keys are rejected.</p>
 the exported model. Artifacts with <code>expects_prepared_features=false</code> are rejected before
 the scorer reads fitted-pipeline fields. Use the Python JSON runtime when inference must
 reproduce CTBoost's fitted categorical, text, or embedding preprocessing.</p>
-<p>The scorers reject missing values (<code>NaN</code> or numeric <code>NA</code> in R) in any column
-used by a split with <code>nan_mode="Forbidden"</code>. Keep unused columns in place.
+<p>To export a scalar model for either scorer, request prepared features.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>ctboost<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--format<span class="w"> </span>json_predictor<span class="w"> </span>--prepared-features<span class="w"> </span>--output<span class="w"> </span>predictor.json
+</code></pre></div>
+<p>In 0.1.65 the scorers reject missing values (<code>NaN</code> or numeric <code>NA</code> in R) in any
+<code>Forbidden</code> column used by a split, even if the row takes a different branch.
+Keep unused columns in place.
 Binary predictions select the positive label when the raw margin is zero.
 Multiclass predictions select the first class with the highest raw score.</p>
 <h2 id="jvm">JVM<a class="headerlink" href="#jvm" title="Permanent link">&para;</a></h2>
 <p>Build and test the Java 17 module:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">cd</span><span class="w"> </span>bindings/jvm
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>mvn<span class="w"> </span><span class="nb">test</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">cd</span><span class="w"> </span>bindings/jvm
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>mvn<span class="w"> </span><span class="nb">test</span>
 </code></pre></div>
 <p>Load <code>JsonPredictor</code> from the package <code>io.github.ctboost.inference</code>, then call its raw,
 probability, or class-prediction methods. The module is source-distributed and has not
 yet been published to Maven Central.</p>
 <h2 id="r">R<a class="headerlink" href="#r" title="Permanent link">&para;</a></h2>
 <p>Build and check the pure-R package:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>R<span class="w"> </span>CMD<span class="w"> </span>build<span class="w"> </span>bindings/R/ctboost
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>R<span class="w"> </span>CMD<span class="w"> </span>check<span class="w"> </span>--no-manual<span class="w"> </span>--no-build-vignettes<span class="w"> </span>ctboost_*.tar.gz
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>R<span class="w"> </span>CMD<span class="w"> </span>build<span class="w"> </span>bindings/R/ctboost
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>R<span class="w"> </span>CMD<span class="w"> </span>check<span class="w"> </span>--no-manual<span class="w"> </span>--no-build-vignettes<span class="w"> </span>ctboost_*.tar.gz
 </code></pre></div>
-<p>Use <code>ctboost_load_predictor(path)</code> followed by <code>ctboost_predict(model, data, type=...)</code>.
+<p>Use <code>model &lt;- ctboost_load_predictor("predictor.json")</code> followed by
+<code>predict(model, newdata, type = "raw")</code>. For classification, choose
+<code>type = "probability"</code> or <code>type = "class"</code> for probabilities or labels.
 The package is source-distributed and has not yet been published to CRAN.</p>
 <h2 id="security-and-conformance">Security and conformance<a class="headerlink" href="#security-and-conformance" title="Permanent link">&para;</a></h2>
 <p>The JSON model must be trusted. Structural validation and traversal limits make malformed
