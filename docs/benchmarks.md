@@ -20,6 +20,20 @@ The older author-run Lite study below used a different task and competitor
 roster. [Versioned leaderboard table](https://huggingface.co/spaces/TabArena/leaderboard/blob/8ce4c3037c2b8f9385f6b35375776f610af2e9dd/data/entrants_models/imputation_yes/splits_all/tasks_all/datasets_all/website_leaderboard.csv) and
 [upstream version pin](https://github.com/autogluon/tabarena/blob/cc507b84d1f32d2ca5b5704326bf4f086ee6519a/packages/tabarena/src/tabarena/models/ctboost/info.py)
 
+## CPU performance in 0.1.67
+
+The [release measurements](release-0.1.67.md#local-cpu-measurements)
+separate training with Python callbacks, ordinary CPU training and
+prediction at successive boosting rounds. They compare builds on synthetic
+inputs with one CPU thread. If an application needs only the final prediction,
+use the final-only control when estimating serving cost.
+
+The [training report and raw data](https://github.com/captnmarkus/ctboost/tree/v0.1.67/benchmarks/results/performance_0165)
+include fixed-round checks and a separate deadline experiment. The
+[staged prediction and histogram report](https://github.com/captnmarkus/ctboost/tree/v0.1.67/benchmarks/results/performance_0166)
+includes the per-workload timings, tail-latency controls and scripts for
+reproducing the comparisons.
+
 ## CTBoost 0.1.64 learning options on TabArena development splits
 
 On the 13 regression tasks, CTBoost's expectile objective reduced asymmetric

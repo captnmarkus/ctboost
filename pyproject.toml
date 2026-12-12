@@ -7,7 +7,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "ctboost"
-version = "0.1.65"
+version = "0.1.67"
 description = "A GPU-accelerated gradient boosting library using Conditional Inference Trees."
 readme = "README.md"
 requires-python = ">=3.8"
@@ -112,6 +112,9 @@ wheel.exclude = [
   "benchmarks/results/release_readiness_20260908/**",
   "benchmarks/results/improvements_20261016/**",
   "benchmarks/results/improvements_20261016_followup/**",
+  "benchmarks/results/performance_0165/**",
+  "benchmarks/results/performance_0166/**",
+  "benchmarks/results/performance_0167/**",
   "**/__pycache__/**",
   "**/.pytest_cache/**",
   "**/.mypy_cache/**",
@@ -227,7 +230,12 @@ sdist.include = [
 # otherwise walks every non-ignored workspace file, which can accidentally
 # package local virtual environments, compiled extensions, logs, and scratch
 # copies when a release is built from an active development checkout.
-sdist.exclude = ["*"]
+sdist.exclude = [
+  "*",
+  "/benchmarks/results/performance_0165/**",
+  "/benchmarks/results/performance_0166/**",
+  "/benchmarks/results/performance_0167/**",
+]
 
 [tool.cibuildwheel]
 build = ["cp38-*", "cp39-*", "cp310-*", "cp311-*", "cp312-*", "cp313-*", "cp314-*"]

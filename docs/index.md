@@ -12,9 +12,10 @@ and optional CUDA acceleration.
 
 </div>
 
-CTBoost 0.1.65 fixes early stopping at extreme scores, weighted ranking
-and survival training, distributed category encoding, and exported predictions.
-[Release notes](release-0.1.65.md)
+CTBoost **0.1.67** reduces copying during CPU tree building and reuses work
+across eligible [training rounds](guides/training.md#cpu-training-with-callbacks)
+and [staged predictions](guides/deployment.md#staged-prediction).
+See the [release notes](release-0.1.67.md) for timings and limits.
 
 !!! info "Project status"
     CTBoost is an alpha project. Its API and model format are tested extensively,

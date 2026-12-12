@@ -272,6 +272,28 @@ accept the same `callbacks=` and `learning_rate_schedule=` arguments. Parallel
 multi-output child fits require serializable schedules and do not allow
 callbacks; use `n_jobs=1` for callback-driven multi-output training.
 
+### CPU training with callbacks
+
+Callbacks, learning-rate schedules and multiple evaluation metrics can put
+Python in charge of each boosting round. In 0.1.67, eligible fits keep the
+training bins and running scores from the second round onward. Starting at
+round three, CTBoost can reuse them after checking the number of trees,
+input dimensions and feature bytes. Changing shared input values forces a
+rebuild. Validation still scores the ensemble through the current round.
+
+The schedule example above qualifies with a fresh, non-verbose local CPU
+fit on a dense, column-major training pool without a baseline. Reuse requires
+at least three requested rounds, standard gradient boosting and a built-in
+scalar `RMSE` or `Logloss` objective. The feature snapshot must fit in 4 MiB.
+For example, 5,000 rows × 32 float32 features take 640,000 bytes. Bins and
+scores need additional memory. Check the feature count after preprocessing.
+
+Larger or sparse pools, warm starts, external memory, distributed or GPU
+training, DART, random forests, custom objectives and fast-math builds
+continue with the existing per-round computation. No option is needed to
+enable reuse. If a single native metric and built-in early stopping suffice,
+omit callbacks to keep the training loop in native code.
+
 ## Model selection
 
 To choose one boosting-round count for a refit, enable

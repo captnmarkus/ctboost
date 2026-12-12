@@ -26,9 +26,20 @@ CTBoost is a gradient boosting library centered on Conditional Inference Trees. 
 
 ## Training and inference checks
 
-See [0.1.65 release notes](docs/release-0.1.65.md) and
+See [0.1.67 release notes](docs/release-0.1.67.md) and
 [model compatibility](docs/reference/compatibility.md) before changing these paths.
 
+- For callback training, compare cached rounds with one-round replay in
+  `tests/test_training_prefix_cache.py`. Check exported trees, RNG state,
+  rates and stopping rounds. Mutating shared features must invalidate cached
+  bins and scores. Release the workspace when the fit exits, including on errors.
+- In `tests/test_staged_prediction_stream.py`, compare each stage with direct
+  prediction through that round. Keep iterators independent, apply the pool
+  baseline once per result and check forbidden NaNs when a split first uses
+  the feature.
+- For CPU histograms, keep the parent alive while its children borrow the
+  bin statistics. Compare tree structure and scores for both growth policies.
+  Preserve the order of histogram subtraction and distributed reduction.
 - Compare binary validation loss at large margins against a direct calculation.
   Check the chosen round with both native and callback training.
 - Test weighted ranking and survival against the cases in
@@ -59,6 +70,11 @@ and historical release notes intact.
 
 ## Benchmark maintenance
 
+- The [callback training study](benchmarks/results/performance_0165/README.md)
+  and [staged prediction and histogram study](benchmarks/results/performance_0166/README.md)
+  record the matched builds and inputs. Measure first-stage, all-stage and
+  final-only requests separately. Keep the study archives in Git and exclude
+  them from wheels and source distributions.
 - Verify the current TabArena Space revision and filters when reporting Elo. The [benchmark guide](docs/benchmarks.md) distinguishes the official ratings from the author-run Lite roster and local development folds.
 - Compare outstanding work with the latest remote default branch before preparing a release. Older benchmark branches can contain local copies of already published evidence.
 

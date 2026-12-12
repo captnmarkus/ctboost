@@ -11,10 +11,11 @@ Python/scikit-learn interfaces.
 [Benchmarks](https://captnmarkus.github.io/ctboost/benchmarks/) ·
 [Compatibility](https://captnmarkus.github.io/ctboost/reference/compatibility/)
 
-CTBoost 0.1.65 fixes early stopping at extreme scores, weighted ranking
-and survival training, distributed category encoding, and exported predictions.
-[Release notes](https://captnmarkus.github.io/ctboost/release-0.1.65/) and
-[training examples](https://captnmarkus.github.io/ctboost/guides/training/)
+CTBoost **0.1.67** reduces histogram copying during CPU training. Eligible
+fits with callbacks reuse training scores, and `staged_predict` reuses
+earlier tree predictions as you iterate. No new settings are required.
+[Release notes and measured limits](https://captnmarkus.github.io/ctboost/release-0.1.67/) ·
+[Staged prediction example](https://captnmarkus.github.io/ctboost/guides/deployment/#staged-prediction)
 
 ## Highlights
 

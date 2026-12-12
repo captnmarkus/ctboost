@@ -1,8 +1,8 @@
 # Release history
 
-CTBoost 0.1.65 fixes early stopping at extreme scores, weighted ranking
-and survival training, distributed category encoding, and exported predictions.
-[Release notes](release-0.1.65.md)
+[CTBoost 0.1.67](release-0.1.67.md) improves CPU tree building, training
+with callbacks and staged prediction. The performance reports refer to the
+development branch as `0.1.66`. The previous release was 0.1.65.
 
 Use the current [getting-started](getting-started.md),
 [deployment](guides/deployment.md), and [compatibility](reference/compatibility.md)
@@ -14,6 +14,7 @@ reported at the time. Their status statements are historical; see
 
 | Release | Notes |
 |---|---|
+| [0.1.67](release-0.1.67.md) | CPU histogram reuse, callback training and incremental staged prediction |
 | [0.1.65](release-0.1.65.md) | Losses, distributed training, snapshot replay, and exported predictions |
 | [0.1.64](release-0.1.64.md) | Expectile regression, round selection, and categorical column-name fixes |
 | [0.1.63](release-0.1.63.md) | Rare numeric values and pandas categorical inputs |

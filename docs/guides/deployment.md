@@ -99,6 +99,41 @@ batch sizes. Include preprocessing when comparing libraries, and report the
 model size and prediction quality alongside latency. See the
 [0.1.62 release notes](../release-0.1.62.md) for measured results and limitations.
 
+## Staged prediction
+
+Use `booster.predict(X)` for the final scores or
+`booster.predict(X, num_iteration=k)` for a single chosen round. To inspect
+several successive rounds, consume one iterator. This example computes
+validation RMSE for the first ten rounds of a regression model.
+
+```python
+from itertools import islice
+import numpy as np
+
+target = np.asarray(y_valid, dtype=np.float64).reshape(-1)
+for k, scores in enumerate(islice(booster.staged_predict(X_valid), 10), start=1):
+    rmse = np.sqrt(np.mean((target - scores) ** 2))
+    print(k, rmse)
+```
+
+In 0.1.67 the first request scores one round directly. On eligible CPU
+inputs, the second request initializes running scores through round two.
+Later requests add the new trees. Each result is an independent array,
+with any pool baseline applied once. Consume results as you go to avoid
+retaining one array per round. Each iterator has its own temporary storage.
+
+Features are binned when a split first uses them. A forbidden missing value
+can therefore raise an error partway through iteration. If a previously
+used column in a shared pool changes, CTBoost recalculates the accumulated
+scores. Keep the input fixed when comparing rounds.
+
+Reuse requires a nonempty, column-major dense pool and the cached CPU
+arithmetic described above. The dense feature data and running scores must
+each fit in 4 MiB. A separate limit applies to per-column bookkeeping.
+Bins and returned arrays use additional memory. Other inputs, including
+sparse pools and GPU models, still support staged prediction by scoring
+each requested prefix directly.
+
 ## Export choices
 
 Install table-oriented CLI support with `python -m pip install "ctboost[cli]"`.

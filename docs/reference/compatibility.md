@@ -7,6 +7,16 @@
 - CUDA: Linux x86-64 and Windows AMD64 only, according to release artifacts;
 - source builds: CMake 3.24+, a C++17 compiler, and pybind11 through the build backend.
 
+## Upgrading from 0.1.65 to 0.1.67
+
+The CPU improvements require the updated native extension. Upgrade the
+Python package and rebuild applications linked against CTBoost's C++ headers
+or static library. The saved model and exported predictor formats are
+unchanged. Training and staged prediction keep temporary state in memory
+only. Existing models can use [staged prediction](../guides/deployment.md#staged-prediction)
+after loading. A callback that stops by elapsed time may now allow more
+rounds, so compare at a fixed round count when checking prediction parity.
+
 ## Upgrading to 0.1.65
 
 | What you use | What to check |
