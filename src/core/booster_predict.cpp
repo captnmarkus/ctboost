@@ -90,14 +90,17 @@ int CachedLeafIndex(const PredictionTree& tree,
   return node_index;
 }
 
-template <typename BinType>
+// Keep ordinary prediction specialized for a zero start, while the staged
+// iterator can enter the same traversal at an absolute iteration boundary.
+template <bool Resume = false, typename BinType>
 void PredictCached(const PredictionCache& cache,
                    const BinType* bins,
                    std::size_t num_rows,
                    std::size_t tree_limit,
                    std::size_t dimension,
-                   std::vector<float>& predictions) {
-  for (std::size_t tree_index = 0; tree_index < tree_limit;) {
+                   std::vector<float>& predictions,
+                   std::size_t first_tree = 0) {
+  for (std::size_t tree_index = Resume ? first_tree : 0; tree_index < tree_limit;) {
     const PredictionTree& tree = cache.trees[tree_index];
     if (tree.nodes.empty()) {
       ++tree_index;
@@ -329,6 +332,57 @@ std::vector<float> GradientBooster::PredictImpl(const Pool& pool,
   }
   booster_detail::AddPoolBaselineToPredictions(pool, prediction_dimension_, predictions);
   return predictions;
+}
+
+std::vector<float> booster_detail::StagedPrediction::Predict(
+    const GradientBooster& model, const Pool& pool, int iteration) {
+  constexpr std::size_t kMaxSnapshotBytes = 4U * 1024U * 1024U;
+  const auto dimension = static_cast<std::size_t>(model.prediction_dimension_);
+  if (model.use_gpu_ || kUseLegacyPredictionArithmetic || !model.prediction_cache_enabled_ ||
+      iteration <= 0 || model.trees_.empty() || !pool.is_column_major_contiguous() ||
+      pool.num_rows() == 0 || pool.dense_feature_bytes() > kMaxSnapshotBytes ||
+      pool.num_rows() > kMaxSnapshotBytes / sizeof(float) / dimension ||
+      pool.num_cols() > kMaxSnapshotBytes / sizeof(std::vector<float>)) {
+    return model.Predict(pool, iteration);
+  }
+  const auto& schema = RequireQuantizationSchema(model.quantization_schema_);
+  if (pool.num_cols() != schema.num_cols()) {
+    return model.Predict(pool, iteration);
+  }
+  const auto cache = model.GetPredictionCache();
+  const auto limit = std::min(model.trees_.size(),
+                              static_cast<std::size_t>(iteration) * model.trees_per_iteration());
+  // A changed model, a rewind or an interrupted update invalidates all prior work.
+  std::size_t first = tree_count_;
+  tree_count_ = 0;
+  if (first == 0 || first > limit || cache_.lock() != cache ||
+      scores_.size() != pool.num_rows() * dimension) {
+    first = 0;
+    bins_ = HistMatrix{};
+    columns_.assign(pool.num_cols(), {});
+    cache_ = cache;
+  }
+  // NumPy-backed pools can be modified between yields. Rebuild the score if a
+  // previously used column changed, retaining all other columns' valid bins.
+  if (RefreshBins(pool, schema, cache->first_feature_tree, limit)) {
+    first = 0;
+  }
+  if (first == 0) {
+    scores_.assign(pool.num_rows() * dimension, 0.0F);
+    AddBaseScoreToPredictions(model.base_score_, model.prediction_dimension_, scores_);
+  }
+  if (bins_.bin_storage_bytes() == 1) {
+    PredictCached<true>(*cache, bins_.compact_bin_indices.data(), pool.num_rows(),
+                        limit, dimension, scores_, first);
+  } else {
+    PredictCached<true>(*cache, bins_.bin_indices.data(), pool.num_rows(),
+                        limit, dimension, scores_, first);
+  }
+  tree_count_ = limit;
+  // Never feed the pool baseline or a caller's output edits back into a later stage.
+  auto output = scores_;
+  AddPoolBaselineToPredictions(pool, model.prediction_dimension_, output);
+  return output;
 }
 
 std::vector<std::int32_t> GradientBooster::PredictLeafIndices(const Pool& pool,

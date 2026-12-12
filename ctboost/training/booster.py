@@ -205,8 +205,23 @@ class Booster:
 
     def staged_predict(self, data: Any) -> Iterable[np.ndarray]:
         pool = self._prediction_pool(data)
-        for iteration in range(1, self.num_iterations_trained + 1):
-            yield self._predict_raw(pool, num_iteration=iteration)
+        rounds = self.num_iterations_trained
+        if not rounds:
+            return
+        # A caller requesting only one prediction pays no iterator setup cost.
+        yield self._predict_raw(pool, num_iteration=1)
+        cursor_type = getattr(_core, "_StagedPrediction", None)
+        if cursor_type is None:  # Older extension.
+            for iteration in range(2, rounds + 1):
+                yield self._predict_raw(pool, num_iteration=iteration)
+            return
+        cursor = cursor_type()
+        for iteration in range(2, rounds + 1):
+            current = self._prediction_pool(pool)
+            raw = cursor.predict(self._handle, current._handle, iteration)
+            dimension = int(self._handle.prediction_dimension())
+            yield raw.reshape((current.num_rows, dimension)) if dimension > 1 else raw
+            del raw
 
     def predict_leaf_index(self, data: Any, *, num_iteration: Optional[int] = None) -> np.ndarray:
         pool = self._prediction_pool(data)

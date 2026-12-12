@@ -109,6 +109,13 @@ class PythonObjective final : public ctboost::ObjectiveFunction {
 }  // namespace
 
 void BindGradientBooster(py::module_& m) {
+  using StagedPrediction = ctboost::booster_detail::StagedPrediction;
+  py::class_<StagedPrediction>(m, "_StagedPrediction")
+      .def(py::init<>())
+      .def("predict", [](StagedPrediction& stages, const ctboost::GradientBooster& model,
+                         const ctboost::Pool& pool, int iteration) {
+        return VectorToArray(stages.Predict(model, pool, iteration));
+      });
   using TrainingPrefix = ctboost::booster_detail::TrainingPrefix;
   py::class_<TrainingPrefix, std::shared_ptr<TrainingPrefix>>(m, "_TrainingPrefix");
   py::class_<ctboost::GradientBooster> booster_class(m, "GradientBooster");

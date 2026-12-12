@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 
@@ -79,6 +80,16 @@ void MaterializePredictionFeature(const Pool& pool,
           non_missing_offset + static_cast<std::size_t>(std::distance(begin, it)));
     }
     destination[row] = static_cast<BinType>(bin);
+  }
+}
+
+void MaterializePredictionColumn(const Pool& pool, const QuantizationSchema& schema,
+                                 std::size_t feature, HistMatrix& bins) {
+  const auto offset = feature * bins.num_rows;
+  if (bins.bin_storage_bytes() == 1) {
+    MaterializePredictionFeature(pool, schema, feature, bins.compact_bin_indices.data() + offset);
+  } else {
+    MaterializePredictionFeature(pool, schema, feature, bins.bin_indices.data() + offset);
   }
 }
 
@@ -229,18 +240,36 @@ HistMatrix BuildPredictionBins(const Pool& pool,
         (*active_features)[feature] == 0U) {
       continue;
     }
-    const std::size_t offset = feature * hist.num_rows;
-    if (hist.bin_storage_bytes() == 1) {
-      MaterializePredictionFeature(pool,
-                                   quantization_schema,
-                                   feature,
-                                   hist.compact_bin_indices.data() + offset);
-    } else {
-      MaterializePredictionFeature(
-          pool, quantization_schema, feature, hist.bin_indices.data() + offset);
-    }
+    MaterializePredictionColumn(pool, quantization_schema, feature, hist);
   }
   return hist;
+}
+
+bool StagedPrediction::RefreshBins(const Pool& pool, const QuantizationSchema& schema,
+                                   const std::vector<std::size_t>& first_tree, std::size_t limit) {
+  bool changed = false;
+  for (std::size_t feature = 0; feature < first_tree.size(); ++feature) {
+    // A forbidden NaN must fail only when a tree actually uses its column.
+    if (first_tree[feature] >= limit) {
+      continue;
+    }
+    if (bins_.num_cols == 0) {
+      // Allocate once, even if the first several rounds were root-only.
+      const std::vector<std::uint8_t> inactive(pool.num_cols(), 0);
+      bins_ = BuildPredictionBins(pool, schema, &inactive, false);
+    }
+    const float* values = pool.feature_column_ptr(feature);
+    auto& previous = columns_[feature];
+    if (!previous.empty()) {
+      if (std::memcmp(previous.data(), values, pool.num_rows() * sizeof(float)) == 0) {
+        continue;
+      }
+      changed = true;
+    }
+    MaterializePredictionColumn(pool, schema, feature, bins_);
+    previous.assign(values, values + pool.num_rows());
+  }
+  return changed;
 }
 
 std::vector<GpuTreeNode> FlattenTreesForGpu(const std::vector<Tree>& trees,

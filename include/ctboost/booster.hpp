@@ -19,6 +19,21 @@ class GradientBooster;
 namespace booster_detail {
 struct PredictionCache;
 
+// Private working state of a single Python staged prediction iterator.
+class StagedPrediction {
+ public:
+  std::vector<float> Predict(const GradientBooster& model, const Pool& pool, int iteration);
+
+ private:
+  bool RefreshBins(const Pool& pool, const QuantizationSchema& schema,
+                   const std::vector<std::size_t>& first_tree, std::size_t limit);
+  std::weak_ptr<const PredictionCache> cache_;
+  std::size_t tree_count_{0};
+  HistMatrix bins_;
+  std::vector<std::vector<float>> columns_;
+  std::vector<float> scores_;
+};
+
 // Owned by one Python training loop. Never part of persisted model state.
 struct TrainingPrefix {
  private:
@@ -196,6 +211,7 @@ class GradientBooster {
   std::vector<float> get_feature_importances() const;
 
  private:
+  friend class booster_detail::StagedPrediction;
   std::string objective_name_;
   std::string eval_metric_name_;
   ObjectiveConfig objective_config_;
