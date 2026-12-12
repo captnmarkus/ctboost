@@ -765,6 +765,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#missing-values-at-inference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Missing values at inference
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#cli" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -957,6 +968,8 @@
       
         
       
+        
+      
     
     
     
@@ -1001,6 +1014,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-0.1.65/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.65
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1329,6 +1370,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#missing-values-at-inference" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Missing values at inference
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#cli" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1385,6 +1437,12 @@ data schema before resuming:</p>
 <p>Snapshot resume is a validated warm-start convenience, not a blanket
 bit-for-bit equivalence promise for every training path. Use <code>init_model</code> when
 you intentionally change a later-stage configuration.</p>
+<p>New snapshots also record <code>class_weights</code>, <code>auto_class_weights</code> and
+<code>scale_pos_weight</code>. Resuming checks those settings when the snapshot has
+them. Older snapshots remain readable but cannot verify earlier weighting
+choices. For raw categorical data, resume with the original rows, labels
+and order so that training can replay the prefix statistics used for
+explicit CTR features.</p>
 <p>With a nonzero <code>Pool.baseline</code>, resumed and uninterrupted training can add
 floating-point updates in a different order. Small rounding differences can
 change later split decisions, so those runs need not produce identical models.</p>
@@ -1397,8 +1455,18 @@ prefix of the supplied model would not recreate its historical best predictions.
 Already-trimmed DART resumes and Plain boosting keep their existing behavior.
 For the selected model's monitored score, use
 <code>booster.eval_loss_history[booster.best_iteration]</code>. The sklearn <code>best_score_</code>
-dictionary continues to report each metric's historical minimum or maximum.</p>
+dictionary continues to report each metric's historical minimum or maximum.
+When validation starts partway through training, earlier rounds have no
+observations for that metric. Their history entries are <code>NaN</code> in Python
+and <code>null</code> in JSON. Best-round selection ignores these gaps.</p>
+<p>When specifying <code>model_format</code>, use <code>.ctb</code>, <code>.ctboost</code> or <code>.json</code> for JSON
+and <code>.pkl</code> or <code>.pickle</code> for pickle. A conflicting recognized suffix raises
+an error before the file is opened for writing.</p>
 <h2 id="cpu-prediction">CPU prediction<a class="headerlink" href="#cpu-prediction" title="Permanent link">&para;</a></h2>
+<p>The Python JSON predictor and newly generated standalone Python predictors
+round prepared inputs to float32 before binning. Existing JSON predictors
+use this behavior with the updated runtime. Regenerate standalone Python
+files to pick up the change.</p>
 <p>Starting in 0.1.61, CTBoost caches a compact traversal representation on the first
 CPU prediction that uses trees. Matching scalar multiclass trees share a
 traversal, and root-only trees add their leaf updates directly. The cache keeps
@@ -1500,11 +1568,45 @@ compatibility details.</p>
 Python and JSON predictors expose raw prediction; classification helpers also
 provide probabilities/classes where supported. A deterministic model
 fingerprint in the manifest binds the model state used for deployment.</p>
+<p>Binary class predictions use the sign of the raw margin and select the positive
+label at zero. Multiclass predictions select the first class with the highest
+raw score. A displayed probability of <code>0.5</code> can hide a tiny negative margin.</p>
+<p>For a Python JSON predictor with a fitted embedding pipeline, pass one vector
+per embedding cell. For example, with one embedding feature, <code>[[1, 2]]</code> is a
+single row and <code>[[[1, 2]], [[3, 4]]]</code> is a batch. A DataFrame or a 2D object
+array with vectors in its cells also represents a batch.</p>
+<h2 id="missing-values-at-inference">Missing values at inference<a class="headerlink" href="#missing-values-at-inference" title="Permanent link">&para;</a></h2>
+<p>The manifest lists zero-based prepared columns that reject <code>NaN</code> under
+<code>input.missing_values.forbidden_prepared_indices</code>. This includes every
+<code>Forbidden</code> feature used by any split, even when a particular row takes a
+different branch. Keep unused columns in the input to preserve feature order.</p>
+<ul>
+<li>Native, Python, R, and JVM predictors raise an error for forbidden values.</li>
+<li>Generated C++ batch functions return status <code>6</code> and leave the output untouched.</li>
+<li>ONNX produces <code>NaN</code> in all outputs of an invalid row. Valid rows in the
+  same batch still score normally. To reject the entire batch before scoring,
+  check the manifest in the calling application.</li>
+</ul>
+<p>For example, with an ONNX Runtime session and a prepared float32 feature matrix,
+validate the input before calling <code>run</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">metadata</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">get_modelmeta</span><span class="p">()</span><span class="o">.</span><span class="n">custom_metadata_map</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">manifest</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">metadata</span><span class="p">[</span><span class="s2">"ctboost.inference_manifest"</span><span class="p">])</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">forbidden</span> <span class="o">=</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"input"</span><span class="p">][</span><span class="s2">"missing_values"</span><span class="p">][</span><span class="s2">"forbidden_prepared_indices"</span><span class="p">]</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">features</span><span class="p">[:,</span> <span class="n">forbidden</span><span class="p">])</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"NaN in a forbidden feature"</span><span class="p">)</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">outputs</span> <span class="o">=</span> <span class="n">session</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">{</span><span class="s2">"features"</span><span class="p">:</span> <span class="n">features</span><span class="p">})</span>
+</code></pre></div>
+<p>Regenerate standalone Python, C++, and ONNX exports to pick up these checks
+and the new manifest fields. Update the JSON predictor runtime for existing
+JSON models.</p>
 <h2 id="cli">CLI<a class="headerlink" href="#cli" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>ctboost<span class="w"> </span>train<span class="w"> </span>--input<span class="w"> </span>train.csv<span class="w"> </span>--target<span class="w"> </span>label<span class="w"> </span>--model<span class="w"> </span>model.ctboost
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>ctboost<span class="w"> </span>predict<span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--input<span class="w"> </span>test.csv<span class="w"> </span>--output<span class="w"> </span>predictions.csv
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>ctboost<span class="w"> </span>inspect<span class="w"> </span>--model<span class="w"> </span>model.ctboost
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>ctboost<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--format<span class="w"> </span>cpp<span class="w"> </span>--output<span class="w"> </span>generated_model.cpp
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>ctboost<span class="w"> </span>train<span class="w"> </span>--input<span class="w"> </span>train.csv<span class="w"> </span>--target<span class="w"> </span>label<span class="w"> </span>--model<span class="w"> </span>model.ctboost
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>ctboost<span class="w"> </span>predict<span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--input<span class="w"> </span>test.csv<span class="w"> </span>--output<span class="w"> </span>predictions.csv
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>ctboost<span class="w"> </span>inspect<span class="w"> </span>--model<span class="w"> </span>model.ctboost
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>ctboost<span class="w"> </span><span class="nb">export</span><span class="w"> </span>--model<span class="w"> </span>model.ctboost<span class="w"> </span>--format<span class="w"> </span>cpp<span class="w"> </span>--output<span class="w"> </span>generated_model.cpp
 </code></pre></div>
 <p>NumPy inputs are always loaded with pickling disabled. Output files are not
 overwritten unless requested. The unsafe-pickle opt-in applies to trusted model

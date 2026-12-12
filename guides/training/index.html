@@ -558,10 +558,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#positive-link-objectives-and-ranking-weights" class="md-nav__link">
+  <a href="#losses-and-sample-weights" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Positive-link objectives and ranking weights
+        Losses and sample weights
       
     </span>
   </a>
@@ -1018,6 +1018,8 @@
       
         
       
+        
+      
     
     
     
@@ -1062,6 +1064,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-0.1.65/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.65
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1407,10 +1437,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#positive-link-objectives-and-ranking-weights" class="md-nav__link">
+  <a href="#losses-and-sample-weights" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Positive-link objectives and ranking weights
+        Losses and sample weights
       
     </span>
   </a>
@@ -1621,15 +1651,30 @@ callable evaluation metric is configured.</p>
 custom objective name, but not Python code. Inference is self-contained; pass
 the same callable again when continuing custom-objective training from an
 <code>init_model</code> or snapshot.</p>
-<h2 id="positive-link-objectives-and-ranking-weights">Positive-link objectives and ranking weights<a class="headerlink" href="#positive-link-objectives-and-ranking-weights" title="Permanent link">&para;</a></h2>
+<h2 id="losses-and-sample-weights">Losses and sample weights<a class="headerlink" href="#losses-and-sample-weights" title="Permanent link">&para;</a></h2>
+<p>The low-level <code>Logloss</code> objective accepts finite labels in <code>[0, 1]</code>, including
+fractional targets. This applies to every training and validation row, even
+when you supply an initial score. CTBoost evaluates binary cross-entropy
+directly from raw margins so early stopping can distinguish large scores.</p>
 <p>Gamma, Poisson, and Tweedie use a log link. <code>predict(...)</code> retains CTBoost's
 additive raw-score contract; <code>predict_raw(...)</code> is the explicit alias, while
 <code>predict_mean(...)</code> (also available as <code>predict_response(...)</code>) applies
 <code>exp(raw)</code> and returns the positive response-scale mean.</p>
-<p>LambdaMART computes standard unweighted NDCG within each query. Row weights
-must therefore be uniform inside a <code>group_id</code>; that common value is treated as
-a query weight and can be combined with <code>group_weight</code>. Nonuniform
-per-document weights are rejected rather than producing invalid NDCG values.</p>
+<p>The <code>Cox</code> objective uses positive times for observed events and negative times
+for censored observations. It uses the Breslow approximation for tied events.
+Sample weights now contribute to both the event count and the risk set, so
+integer weights have the same likelihood as repeated observations. Zero-weight
+rows are omitted. At least one observed event must have positive weight.</p>
+<p>LambdaMART and the NDCG, MAP, and MRR metrics compute unweighted rankings
+within each query. They require uniform row weights inside a <code>group_id</code>.
+The common value multiplies <code>group_weight</code> once. MAP and MRR now apply that
+query weight and reject nonuniform document weights.</p>
+<p>PairLogit accepts different document weights. Training and evaluation now
+weight each pair by the geometric mean of its two row weights, multiplied by
+<code>group_weight</code> and any explicit <code>pairs_weight</code>. A pair with either row weight
+zero contributes nothing. Earlier versions multiplied the two row weights in
+the metric and applied each endpoint's own weight independently during fitting.
+Weighted scores and fitted models can therefore change.</p>
 <h2 id="learning-rate-schedules-and-callbacks">Learning-rate schedules and callbacks<a class="headerlink" href="#learning-rate-schedules-and-callbacks" title="Permanent link">&para;</a></h2>
 <p><code>learning_rate_schedule</code> accepts either one positive value per boosting round
 or a callable receiving the zero-based iteration and optional

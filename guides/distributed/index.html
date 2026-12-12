@@ -946,6 +946,8 @@
       
         
       
+        
+      
     
     
     
@@ -990,6 +992,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-0.1.65/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.65
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1341,6 +1371,17 @@
 <p>CTBoost's native distributed coordinator uses authenticated per-run TCP roots. Dask
 and Ray adapters distribute data shards into that training path. Tokens are ephemeral
 and removed from persisted model state.</p>
+<p>Workers resolve automatic class balancing from global label counts. The
+classifier encodes labels against the classes present across all ranks, even
+when a shard contains only one class. For implicit pandas categories, workers
+retain a shared category order or combine different local vocabularies before
+quantization. Validation and inference reuse the fitted mapping. Explicit
+feature pipelines are fitted in rank order, with rows in their original order
+on each worker. Keep this order when resuming a snapshot.</p>
+<p>Each ranking query must reside on exactly one worker. String IDs are matched
+using their original values across ranks. Integer IDs must already be globally
+consistent. Use the same ID convention on all ranks and a fresh run ID for
+each filesystem training job.</p>
 <p>Install only the integration you need:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"ctboost[dask]"</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"ctboost[ray]"</span>

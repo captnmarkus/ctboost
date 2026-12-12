@@ -957,6 +957,8 @@
       
         
       
+        
+      
     
     
     
@@ -1001,6 +1003,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../release-0.1.65/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release 0.1.65
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -1375,6 +1405,10 @@ acyclic traversal before scoring. Duplicate JSON keys are rejected.</p>
 the exported model. Artifacts with <code>expects_prepared_features=false</code> are rejected before
 the scorer reads fitted-pipeline fields. Use the Python JSON runtime when inference must
 reproduce CTBoost's fitted categorical, text, or embedding preprocessing.</p>
+<p>The scorers reject missing values (<code>NaN</code> or numeric <code>NA</code> in R) in any column
+used by a split with <code>nan_mode="Forbidden"</code>. Keep unused columns in place.
+Binary predictions select the positive label when the raw margin is zero.
+Multiclass predictions select the first class with the highest raw score.</p>
 <h2 id="jvm">JVM<a class="headerlink" href="#jvm" title="Permanent link">&para;</a></h2>
 <p>Build and test the Java 17 module:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">cd</span><span class="w"> </span>bindings/jvm
